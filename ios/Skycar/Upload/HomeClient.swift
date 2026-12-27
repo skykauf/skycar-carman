@@ -5,6 +5,8 @@ final class HomeClient: NSObject, URLSessionDelegate {
     var baseURL: URL
     var pinSHA256: String
     var allowCellular: Bool
+    var allowUnpinnedPairing: Bool
+    private(set) var recordedPin = ""
     private let signer = DeviceSigner()
     private lazy var session: URLSession = {
         let config = URLSessionConfiguration.default
@@ -14,10 +16,15 @@ final class HomeClient: NSObject, URLSessionDelegate {
         return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }()
 
-    init(baseURL: URL, pinSHA256: String, allowCellular: Bool) {
+    init(baseURL: URL, pinSHA256: String, allowCellular: Bool, allowUnpinnedPairing: Bool = false) {
         self.baseURL = baseURL
-        self.pinSHA256 = pinSHA256
+        self.pinSHA256 = pinSHA256.lowercased()
         self.allowCellular = allowCellular
+        self.allowUnpinnedPairing = allowUnpinnedPairing
+        super.init()
+        BackgroundTransfer.shared.pinSHA256 = self.pinSHA256
+        BackgroundTransfer.shared.pinnedHost = baseURL.host ?? ""
+        BackgroundTransfer.shared.allowUnpinned = allowUnpinnedPairing
     }
 
     func health() async -> Bool {
@@ -31,7 +38,7 @@ final class HomeClient: NSObject, URLSessionDelegate {
         }
     }
 
-    func pair(code: String, displayName: String) async throws {
+    func pair(code: String, displayName: String) async throws -> String {
         let body: [String: Any] = [
             "device_id": ArchiveCrypto.deviceId().uuidString.lowercased(),
             "pairing_code": code,
@@ -39,6 +46,9 @@ final class HomeClient: NSObject, URLSessionDelegate {
             "display_name": displayName
         ]
         _ = try await send(method: "POST", path: "/v1/pair", json: body, token: nil, signed: false)
+        let pin = recordedPin.isEmpty ? BackgroundTransfer.shared.recordedPin : recordedPin
+        guard !pin.isEmpty else { throw URLError(.serverCertificateUntrusted) }
+        return pin
     }
 
     func sessionToken() async throws -> String {
@@ -76,6 +86,7 @@ final class HomeClient: NSObject, URLSessionDelegate {
             "device_id": trip.deviceId.uuidString.lowercased(),
             "started_at": ISO8601DateFormatter().string(from: trip.startedAt),
             "ended_at": trip.endedAt.map { ISO8601DateFormatter().string(from: $0) } as Any,
+            "end_reason": trip.endReason as Any,
             "upload_state": trip.uploadState.rawValue
         ]
         _ = try await send(method: "PUT", path: "/v1/trips/\(trip.tripId.uuidString.lowercased())", json: payload, token: token, signed: true)
@@ -83,11 +94,16 @@ final class HomeClient: NSObject, URLSessionDelegate {
 
     func putManifest(trip: TripRecord) async throws {
         let token = try await currentToken()
-        let payload: [String: Any] = [
+        var payload: [String: Any] = [
             "clips": trip.clips.map { ["id": $0.clipId.uuidString.lowercased(), "sha256": $0.sha256, "locked": $0.locked] },
-            "track_chunks": trip.chunks.map { ["id": $0.chunkId.uuidString.lowercased(), "sha256": $0.sha256] },
-            "events": trip.events.isEmpty ? [] : [["id": trip.tripId.uuidString.lowercased(), "sha256": trip.tripId.uuidString]]
+            "track_chunks": trip.chunks.map { ["id": $0.chunkId.uuidString.lowercased(), "sha256": $0.sha256] }
         ]
+        if let events = trip.eventBatch {
+            payload["events"] = [["id": events.objectId.uuidString.lowercased(), "sha256": events.sha256]]
+        }
+        if let manifest = trip.manifest {
+            payload["manifest"] = ["id": manifest.objectId.uuidString.lowercased(), "sha256": manifest.sha256]
+        }
         _ = try await send(method: "PUT", path: "/v1/trips/\(trip.tripId.uuidString.lowercased())/manifest", json: payload, token: token, signed: true)
     }
 
@@ -148,11 +164,13 @@ final class HomeClient: NSObject, URLSessionDelegate {
         let path = "/v1/uploads/\(uploadId)"
         var request = URLRequest(url: URL(string: path, relativeTo: baseURL)!)
         request.httpMethod = "PATCH"
-        request.httpBody = body
         request.setValue(String(offset), forHTTPHeaderField: "Upload-Offset")
         request.setValue("application/offset+octet-stream", forHTTPHeaderField: "Content-Type")
         try sign(&request, token: token, path: path, body: body)
-        let (_, response) = try await session.data(for: request)
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("skycar-patch-\(UUID().uuidString)")
+        try body.write(to: temp, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let (_, response) = try await BackgroundTransfer.shared.upload(request: request, from: temp)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { _ = try await sessionToken(); return try await patch(uploadId: uploadId, offset: offset, body: body, token: try await currentToken()) }
         guard code == 204 else { throw URLError(.badServerResponse) }
@@ -206,31 +224,15 @@ final class HomeClient: NSObject, URLSessionDelegate {
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust,
-              let key = SecTrustCopyKey(trust),
-              let data = SecKeyCopyExternalRepresentation(key, nil) as Data? else {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
-        }
-        if pinSHA256.isEmpty {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-            return
-        }
-        // Pin is SHA-256 of the certificate SPKI when recorded at pairing; fall back to public-key bytes if needed.
-        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-        if hash == pinSHA256 || pinMatchesCertificate(trust) {
-            completionHandler(.useCredential, URLCredential(trust: trust))
-        } else {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-        }
-    }
-
-    private func pinMatchesCertificate(_ trust: SecTrust) -> Bool {
-        guard let cert = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let first = cert.first else { return false }
-        let der = SecCertificateCopyData(first) as Data
-        // Prefer stored pin computed from SPKI on the server console; accept exact match only.
-        let digest = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
-        return digest == pinSHA256
+        Pinning.evaluate(
+            challenge: challenge,
+            pinSHA256: pinSHA256,
+            allowUnpinned: allowUnpinnedPairing,
+            recordedPin: { [weak self] pin in
+                self?.recordedPin = pin
+                BackgroundTransfer.shared.recordedPin = pin
+            },
+            completionHandler: completionHandler
+        )
     }
 }

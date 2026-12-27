@@ -18,11 +18,14 @@ final class AppModel: ObservableObject {
     @Published var previewDark = false
     @Published var carPlayConnected = false
     @Published var statusMessage = ""
+    @Published var recordedPin = ""
+    @Published var testClipSaved = false
 
     let store = TripStore()
     let capture = CaptureController()
     let location = LocationTracker()
     let carPlay = CarPlayMonitor()
+    let localNetwork = LocalNetworkGate()
     lazy var uploads = UploadEngine(store: store, settings: settings)
 
     private var currentTrip: TripRecord?
@@ -32,12 +35,20 @@ final class AppModel: ObservableObject {
     private var tick: Timer?
     private var lastClipId: UUID?
     private var previousClipId: UUID?
+    private var stationarySince: Date?
+    private var testClipWaiter: CheckedContinuation<Void, Never>?
+    private var recordingTestClip = false
 
     init() {
         settings = store.loadSettings()
+        if settings.tlsPin.isEmpty, let data = KeychainStore.get(account: ArchiveCrypto.pinAccount) {
+            settings.tlsPin = String(decoding: data, as: UTF8.self)
+        }
         trips = store.loadTrips()
         uploads.trips = trips
         uploads.settings = settings
+        recoverInterruptedTrip()
+        uploads.trips = trips
         uploads.onTripsChanged = { [weak self] trips in
             self?.trips = trips
             self?.store.saveTrips(trips)
@@ -54,28 +65,53 @@ final class AppModel: ObservableObject {
         capture.onImpact = { [weak self] in
             Task { @MainActor in self?.lockIncident(reason: "impact") }
         }
+        capture.onPreviewLuma = { [weak self] luma in
+            Task { @MainActor in
+                self?.previewDark = luma < 0.12
+            }
+        }
         carPlay.start { [weak self] connected in
             self?.carPlayConnected = connected
         }
     }
 
-    func completeOnboarding(pairingCode: String?) async {
-        _ = try? ArchiveCrypto.archiveKey()
-        if let key = try? ArchiveCrypto.archiveKey() {
-            recoveryPhrase = ArchiveCrypto.recoveryPhrase(for: key)
+    func requestSetupPermissions() async {
+        let camera = AVCaptureDevice.authorizationStatus(for: .video)
+        if camera == .notDetermined {
+            _ = await AVCaptureDevice.requestAccess(for: .video)
         }
         location.requestWhenInUse()
-        if let code = pairingCode, !code.isEmpty, let url = URL(string: settings.homeServerURL) {
-            let client = HomeClient(baseURL: url, pinSHA256: "", allowCellular: false)
-            do {
-                try await client.pair(code: code, displayName: UIDevice.current.name)
-                settings.paired = true
-            } catch {
-                statusMessage = "Pairing failed. You can pair later in Settings."
-            }
+        localNetwork.request()
+    }
+
+    func createArchiveKey() {
+        do {
+            let key = try ArchiveCrypto.archiveKey()
+            recoveryPhrase = ArchiveCrypto.recoveryPhrase(for: key)
+        } catch {
+            statusMessage = "Could not create the archive key."
+        }
+    }
+
+    func restoreArchive(phrase: String) -> Bool {
+        do {
+            try ArchiveCrypto.restoreArchiveKey(phrase: phrase)
+            recoveryPhrase = nil
+            statusMessage = "Archive key restored from the recovery phrase."
+            return true
+        } catch {
+            statusMessage = "That recovery phrase is not valid."
+            return false
+        }
+    }
+
+    func finishOnboarding(pairingCode: String?) async {
+        settings.recoveryShown = recoveryPhrase != nil || settings.recoveryShown
+        recoveryPhrase = nil
+        if let code = pairingCode, !code.isEmpty, !settings.paired {
+            await pair(code: code)
         }
         settings.onboardingDone = true
-        settings.recoveryShown = true
         persistSettings()
         await recordTestClip()
     }
@@ -83,6 +119,29 @@ final class AppModel: ObservableObject {
     func persistSettings() {
         store.saveSettings(settings)
         uploads.settings = settings
+        if !settings.tlsPin.isEmpty {
+            try? KeychainStore.set(Data(settings.tlsPin.utf8), account: ArchiveCrypto.pinAccount)
+        }
+    }
+
+    func preparePreview() async {
+        let camera = AVCaptureDevice.authorizationStatus(for: .video)
+        if camera == .denied || camera == .restricted {
+            cameraDenied = true
+            return
+        }
+        if camera == .notDetermined {
+            let granted = await AVCaptureDevice.requestAccess(for: .video)
+            if !granted { cameraDenied = true; return }
+        }
+        do {
+            try capture.configure(quality: settings.videoQuality, cabinAudio: settings.cabinAudio, carPlayConnected: carPlayConnected)
+            capture.startSession()
+        } catch {
+            statusMessage = "Camera could not start."
+        }
+        localNetwork.request()
+        await uploads.refreshProbes()
     }
 
     func startTrip() async {
@@ -95,8 +154,9 @@ final class AppModel: ObservableObject {
             let granted = await AVCaptureDevice.requestAccess(for: .video)
             if !granted { cameraDenied = true; return }
         }
+        evictUnlockedIfNeeded()
         if store.freeBytes() < settings.storageFloorBytes {
-            statusMessage = "Storage is below the floor. Confirmed clips should already be gone."
+            statusMessage = "Storage is below the floor. Confirmed clips should already be gone, and locked clips were kept."
             return
         }
         UIApplication.shared.isIdleTimerDisabled = true
@@ -107,6 +167,7 @@ final class AppModel: ObservableObject {
             return
         }
         capture.startSession()
+        await capture.waitUntilRunning()
         location.start()
         let trip = TripRecord(
             tripId: UUID(),
@@ -127,12 +188,14 @@ final class AppModel: ObservableObject {
             receipts: []
         )
         currentTrip = trip
+        persistInProgress()
         startedAt = Date()
         recording = true
         pausedByInterrupt = false
         segmentCount = 0
         pendingPoints = []
         chunkSeq = 0
+        stationarySince = nil
         addEvent("trip_start", detail: "manual")
         beginSegment()
         tick = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -141,6 +204,7 @@ final class AppModel: ObservableObject {
                 self.elapsed = Date().timeIntervalSince(self.startedAt)
                 self.gpsLocked = self.location.lastFix != nil
                 self.checkStationary()
+                self.checkStorageDuringTrip()
             }
         }
     }
@@ -160,14 +224,22 @@ final class AppModel: ObservableObject {
         trip.locked = trip.clips.contains { $0.locked }
         trip.uploadState = .queued
         trip.requiredDestinations = uploads.requiredDestinations()
+        do {
+            trip = try sealTripObjects(trip)
+        } catch {
+            statusMessage = "Could not seal the trip manifest or events."
+        }
         currentTrip = trip
         trips.insert(trip, at: 0)
         store.saveTrips(trips)
+        store.clearInProgress()
         uploads.trips = trips
         uploads.enqueue(trip: trip)
         lastSummary = trip
         recording = false
+        currentTrip = nil
         Task { await uploads.drain(); self.trips = self.uploads.trips }
+        Task { await preparePreview() }
     }
 
     func lockIncident(reason: String) {
@@ -180,6 +252,7 @@ final class AppModel: ObservableObject {
         }
         trip.locked = true
         currentTrip = trip
+        persistInProgress()
         addEvent("incident_lock", detail: reason)
     }
 
@@ -194,6 +267,7 @@ final class AppModel: ObservableObject {
     func syncNow() async {
         uploads.trips = trips
         uploads.settings = settings
+        localNetwork.request()
         await uploads.drain()
         trips = uploads.trips
         store.saveTrips(trips)
@@ -201,14 +275,27 @@ final class AppModel: ObservableObject {
 
     func pair(code: String) async {
         guard let url = URL(string: settings.homeServerURL) else { return }
-        let client = HomeClient(baseURL: url, pinSHA256: settings.tlsPin, allowCellular: false)
+        localNetwork.request()
+        let client = HomeClient(baseURL: url, pinSHA256: "", allowCellular: false, allowUnpinnedPairing: true)
         do {
-            try await client.pair(code: code, displayName: "iPhone")
+            let pin = try await client.pair(code: code, displayName: UIDevice.current.name)
             settings.paired = true
+            settings.tlsPin = pin
+            recordedPin = pin
             persistSettings()
+            statusMessage = "Paired. Compare the stored TLS pin with the SPKI pin printed by the home server."
         } catch {
             statusMessage = "Pairing failed. Check the private URL and code."
         }
+    }
+
+    func unpair() {
+        settings.paired = false
+        settings.tlsPin = ""
+        recordedPin = ""
+        KeychainStore.delete(account: ArchiveCrypto.tokenAccount)
+        KeychainStore.delete(account: ArchiveCrypto.pinAccount)
+        persistSettings()
     }
 
     private func beginSegment() {
@@ -222,38 +309,18 @@ final class AppModel: ObservableObject {
     }
 
     private func finishSegment(url: URL, start: Date, end: Date, audio: Bool) {
+        if recordingTestClip {
+            sealTestClip(url: url)
+            recordingTestClip = false
+            testClipWaiter?.resume()
+            testClipWaiter = nil
+            return
+        }
         guard var trip = currentTrip, let clipId = lastClipId else { return }
         do {
-            let plain = try Data(contentsOf: url)
-            let key = try ArchiveCrypto.archiveKey()
-            let sealed = try ArchiveCrypto.seal(plaintext: plain, objectId: clipId, archiveKey: key)
-            let sealedURL = store.sealedClipURL(tripId: trip.tripId, clipId: clipId)
-            try store.writeProtected(sealed.blob, to: sealedURL)
-            try FileManager.default.removeItem(at: url)
-            let clip = ClipRecord(
-                clipId: clipId,
-                tripId: trip.tripId,
-                index: trip.clips.count,
-                startedAt: start,
-                endedAt: end,
-                durationMs: Int(end.timeIntervalSince(start) * 1000),
-                codec: "hevc",
-                width: settings.videoQuality == "4k" ? 3840 : 1920,
-                height: settings.videoQuality == "4k" ? 2160 : 1080,
-                fps: 30,
-                byteSize: sealed.blob.count,
-                sha256: sealed.sha256,
-                wrappedContentKey: sealed.wrapped,
-                hasAudio: audio && !carPlayConnected,
-                locked: false,
-                lockReason: nil,
-                localPath: sealedURL.path,
-                uploadState: .queued,
-                deletedAt: nil,
-                receipts: []
-            )
-            trip.clips.append(clip)
+            try sealCapture(url: url, trip: &trip, clipId: clipId, start: start, end: end, audio: audio)
             currentTrip = trip
+            persistInProgress()
         } catch {
             statusMessage = "Could not seal a clip."
         }
@@ -262,24 +329,59 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func sealCapture(url: URL, trip: inout TripRecord, clipId: UUID, start: Date, end: Date, audio: Bool) throws {
+        let plain = try Data(contentsOf: url)
+        let key = try ArchiveCrypto.archiveKey()
+        let sealed = try ArchiveCrypto.seal(plaintext: plain, objectId: clipId, archiveKey: key)
+        let sealedURL = store.sealedClipURL(tripId: trip.tripId, clipId: clipId)
+        try store.writeProtected(sealed.blob, to: sealedURL)
+        try FileManager.default.removeItem(at: url)
+        let clip = ClipRecord(
+            clipId: clipId,
+            tripId: trip.tripId,
+            index: trip.clips.count,
+            startedAt: start,
+            endedAt: end,
+            durationMs: Int(end.timeIntervalSince(start) * 1000),
+            codec: "hevc",
+            width: settings.videoQuality == "4k" ? 3840 : 1920,
+            height: settings.videoQuality == "4k" ? 2160 : 1080,
+            fps: 30,
+            byteSize: sealed.blob.count,
+            sha256: sealed.sha256,
+            wrappedContentKey: sealed.wrapped,
+            hasAudio: audio && !carPlayConnected,
+            locked: false,
+            lockReason: nil,
+            localPath: sealedURL.path,
+            uploadState: .queued,
+            deletedAt: nil,
+            receipts: []
+        )
+        trip.clips.append(clip)
+    }
+
     private func handleInterrupt() {
         guard recording else { return }
         pausedByInterrupt = true
         capture.stopSegment()
         currentTrip?.videoGapCount += 1
+        persistInProgress()
         addEvent("camera_gap_start", detail: "background_or_lock")
     }
 
     private func append(_ point: TrackPoint) {
         pendingPoints.append(point)
         if pendingPoints.count >= 30 { sealOpenChunk() }
-        if let last = currentTrip, pendingPoints.count >= 2 {
-            currentTrip?.distanceM = last.distanceM
-        }
         if pendingPoints.count >= 2 {
             let a = pendingPoints[pendingPoints.count - 2]
             let b = pendingPoints[pendingPoints.count - 1]
             currentTrip?.distanceM += haversine(a, b)
+        }
+        if let speed = point.speedMps, speed >= TripRules.stationarySpeedMps {
+            stationarySince = nil
+        } else if stationarySince == nil {
+            stationarySince = point.at
         }
     }
 
@@ -289,7 +391,8 @@ final class AppModel: ObservableObject {
         do {
             let data = try JSONEncoder.iso.encode(pendingPoints)
             let sealed = try ArchiveCrypto.seal(plaintext: data, objectId: chunkId, archiveKey: ArchiveCrypto.archiveKey())
-            try store.writeProtected(sealed.blob, to: store.sealedChunkURL(tripId: trip.tripId, chunkId: chunkId))
+            let url = store.sealedChunkURL(tripId: trip.tripId, chunkId: chunkId)
+            try store.writeProtected(sealed.blob, to: url)
             let chunk = TrackChunk(
                 chunkId: chunkId,
                 tripId: trip.tripId,
@@ -298,6 +401,8 @@ final class AppModel: ObservableObject {
                 endedAt: pendingPoints.last!.at,
                 pointCount: pendingPoints.count,
                 sha256: sealed.sha256,
+                byteSize: sealed.blob.count,
+                localPath: url.path,
                 uploadState: .queued,
                 receipts: []
             )
@@ -305,6 +410,7 @@ final class AppModel: ObservableObject {
             trip.chunks.append(chunk)
             currentTrip = trip
             pendingPoints = []
+            persistInProgress()
         } catch {
             statusMessage = "Could not seal a track chunk."
         }
@@ -314,20 +420,166 @@ final class AppModel: ObservableObject {
         guard var trip = currentTrip else { return }
         trip.events.append(TripEvent(eventId: UUID(), tripId: trip.tripId, clipId: lastClipId, at: Date(), kind: kind, detail: detail))
         currentTrip = trip
+        persistInProgress()
+    }
+
+    private func persistInProgress() {
+        guard let trip = currentTrip else { return }
+        store.saveInProgress(trip)
     }
 
     private func checkStationary() {
-        guard recording, let speed = location.lastFix?.speed, speed >= 0, speed < 0.7 else { return }
-        if elapsed > TimeInterval(settings.stationaryTimeoutSec), Date().timeIntervalSince(startedAt) > TimeInterval(settings.stationaryTimeoutSec) {
-            // Stationary timeout uses recent speed only after the trip has lasted the timeout window.
-            if elapsed >= TimeInterval(settings.stationaryTimeoutSec) && speed < 0.7 && elapsed > 30 {
-                // Keep driving unless speed stays near zero; a simple check is enough for the parked stop.
+        let speed = location.lastFix.flatMap { $0.speed >= 0 ? $0.speed : nil }
+        let held = stationarySince.map { Date().timeIntervalSince($0) }
+        if TripRules.shouldStopForStationary(
+            elapsed: elapsed,
+            timeout: TimeInterval(settings.stationaryTimeoutSec),
+            stationaryFor: held,
+            speedMps: speed
+        ) {
+            stopTrip(reason: "stationary")
+        }
+    }
+
+    private func checkStorageDuringTrip() {
+        guard recording else { return }
+        evictUnlockedIfNeeded()
+        if store.freeBytes() < settings.storageFloorBytes {
+            addEvent("storage_floor", detail: "loop")
+            stopTrip(reason: "storage")
+        }
+    }
+
+    private func evictUnlockedIfNeeded() {
+        var guardCount = 0
+        while store.freeBytes() < settings.storageFloorBytes, guardCount < 200 {
+            guardCount += 1
+            if var trip = currentTrip, let idx = trip.clips.firstIndex(where: { !$0.locked && $0.uploadState != .deletedLocal && !$0.localPath.isEmpty }) {
+                let clip = trip.clips[idx]
+                try? store.deleteLocalClip(trip: trip, clip: clip)
+                trip.clips[idx].uploadState = .deletedLocal
+                trip.clips[idx].deletedAt = Date()
+                trip.clips[idx].localPath = ""
+                trip.clips[idx].wrappedContentKey = ""
+                currentTrip = trip
+                persistInProgress()
+                continue
+            }
+            guard let victim = TripRules.oldestUnlockedClip(in: trips) else { break }
+            if let tIndex = trips.firstIndex(where: { $0.tripId == victim.tripId }),
+               let cIndex = trips[tIndex].clips.firstIndex(where: { $0.clipId == victim.clip.clipId }) {
+                try? store.deleteLocalClip(trip: trips[tIndex], clip: victim.clip)
+                trips[tIndex].clips[cIndex].uploadState = .deletedLocal
+                trips[tIndex].clips[cIndex].deletedAt = Date()
+                trips[tIndex].clips[cIndex].localPath = ""
+                trips[tIndex].clips[cIndex].wrappedContentKey = ""
+                store.saveTrips(trips)
+                uploads.dropJobs(objectId: victim.clip.clipId)
+            } else {
+                break
             }
         }
     }
 
     private func recordTestClip() async {
-        statusMessage = " parked test clip stays in Skycar storage, not Photos."
+        statusMessage = "Recording a parked test clip into Skycar storage."
+        await preparePreview()
+        if cameraDenied {
+            statusMessage = "Camera was denied, so the parked test clip did not run. Clips still stay out of Photos."
+            return
+        }
+        let url = store.testCaptureURL()
+        recordingTestClip = true
+        await capture.waitUntilRunning()
+        capture.startSegment(to: url, length: 3)
+        await withCheckedContinuation { continuation in
+            testClipWaiter = continuation
+        }
+        capture.stopSession()
+        await preparePreview()
+    }
+
+    private func sealTestClip(url: URL) {
+        do {
+            let plain = try Data(contentsOf: url)
+            let objectId = UUID()
+            let sealed = try ArchiveCrypto.seal(plaintext: plain, objectId: objectId, archiveKey: ArchiveCrypto.archiveKey())
+            try store.writeProtected(sealed.blob, to: store.testClipURL)
+            try FileManager.default.removeItem(at: url)
+            testClipSaved = true
+            statusMessage = "Parked test clip is in Skycar storage. Confirm it does not appear in Photos."
+        } catch {
+            statusMessage = "The parked test clip could not be sealed."
+        }
+    }
+
+    private func recoverInterruptedTrip() {
+        guard var trip = store.loadInProgress() else { return }
+        for capture in store.leftoverCaptures(tripId: trip.tripId) {
+            let clipId = UUID(uuidString: capture.deletingPathExtension().lastPathComponent) ?? UUID()
+            do {
+                try sealCapture(url: capture, trip: &trip, clipId: clipId, start: trip.startedAt, end: Date(), audio: false)
+            } catch {
+                statusMessage = "A leftover capture from an interrupted trip could not be sealed."
+            }
+        }
+        trip.endedAt = Date()
+        trip.endReason = trip.endReason ?? "interruption"
+        trip.clipCount = trip.clips.count
+        trip.uploadState = .queued
+        trip.requiredDestinations = trip.requiredDestinations.isEmpty ? uploads.requiredDestinations() : trip.requiredDestinations
+        if let sealed = try? sealTripObjects(trip) {
+            trip = sealed
+        }
+        if !trips.contains(where: { $0.tripId == trip.tripId }) {
+            trips.insert(trip, at: 0)
+        }
+        store.saveTrips(trips)
+        store.clearInProgress()
+        uploads.trips = trips
+        uploads.enqueue(trip: trip)
+        lastSummary = trip
+        statusMessage = "An interrupted trip was recovered from sealed files on this phone."
+    }
+
+    private func sealTripObjects(_ trip: TripRecord) throws -> TripRecord {
+        var next = trip
+        let key = try ArchiveCrypto.archiveKey()
+        let eventId = next.eventBatch?.objectId ?? UUID()
+        let eventData = try JSONEncoder.iso.encode(next.events)
+        let sealedEvents = try ArchiveCrypto.seal(plaintext: eventData, objectId: eventId, archiveKey: key)
+        let eventURL = store.sealedEventsURL(tripId: next.tripId, objectId: eventId)
+        try store.writeProtected(sealedEvents.blob, to: eventURL)
+        next.eventBatch = SealedBatch(
+            objectId: eventId,
+            sha256: sealedEvents.sha256,
+            byteSize: sealedEvents.blob.count,
+            localPath: eventURL.path,
+            uploadState: .queued,
+            deletedAt: nil,
+            receipts: next.eventBatch?.receipts ?? []
+        )
+        let manifestId = next.manifest?.objectId ?? UUID()
+        let manifestBody: [String: Any] = [
+            "trip_id": next.tripId.uuidString.lowercased(),
+            "clips": next.clips.map { ["id": $0.clipId.uuidString.lowercased(), "sha256": $0.sha256, "locked": $0.locked] },
+            "track_chunks": next.chunks.map { ["id": $0.chunkId.uuidString.lowercased(), "sha256": $0.sha256] },
+            "events": [["id": eventId.uuidString.lowercased(), "sha256": sealedEvents.sha256]]
+        ]
+        let manifestData = try JSONSerialization.data(withJSONObject: manifestBody, options: [.sortedKeys])
+        let sealedManifest = try ArchiveCrypto.seal(plaintext: manifestData, objectId: manifestId, archiveKey: key)
+        let manifestURL = store.sealedManifestURL(tripId: next.tripId, objectId: manifestId)
+        try store.writeProtected(sealedManifest.blob, to: manifestURL)
+        next.manifest = SealedBatch(
+            objectId: manifestId,
+            sha256: sealedManifest.sha256,
+            byteSize: sealedManifest.blob.count,
+            localPath: manifestURL.path,
+            uploadState: .queued,
+            deletedAt: nil,
+            receipts: next.manifest?.receipts ?? []
+        )
+        return next
     }
 
     private func haversine(_ a: TrackPoint, _ b: TrackPoint) -> Double {
@@ -346,3 +598,4 @@ extension JSONEncoder {
         return e
     }()
 }
+

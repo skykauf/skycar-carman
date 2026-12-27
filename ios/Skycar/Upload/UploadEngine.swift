@@ -54,8 +54,14 @@ final class UploadEngine: ObservableObject {
         for clip in trip.clips where clip.uploadState != .deletedLocal {
             add(kind: .clip, id: clip.clipId, sha: clip.sha256, size: clip.byteSize)
         }
-        for chunk in trip.chunks {
-            add(kind: .trackChunk, id: chunk.chunkId, sha: chunk.sha256, size: 0)
+        for chunk in trip.chunks where chunk.uploadState != .deletedLocal {
+            add(kind: .trackChunk, id: chunk.chunkId, sha: chunk.sha256, size: chunk.byteSize)
+        }
+        if let events = trip.eventBatch, events.uploadState != .deletedLocal {
+            add(kind: .eventBatch, id: events.objectId, sha: events.sha256, size: events.byteSize)
+        }
+        if let manifest = trip.manifest, manifest.uploadState != .deletedLocal {
+            add(kind: .tripManifest, id: manifest.objectId, sha: manifest.sha256, size: manifest.byteSize)
         }
         jobs = next
         store.saveQueue(jobs)
@@ -72,6 +78,10 @@ final class UploadEngine: ObservableObject {
         confirmAndDelete()
     }
 
+    func refreshProbes() async {
+        await probe()
+    }
+
     func retryFailed() async {
         for i in jobs.indices where jobs[i].state == .failed {
             jobs[i].state = .queued
@@ -81,8 +91,18 @@ final class UploadEngine: ObservableObject {
         await drain()
     }
 
+    func dropJobs(objectId: UUID) {
+        jobs.removeAll { $0.objectId == objectId }
+        store.saveQueue(jobs)
+    }
+
     private func probe() async {
         if requiredDestinations().contains("home"), let url = URL(string: settings.overlayEnabled && !settings.overlayURL.isEmpty ? settings.overlayURL : settings.homeServerURL) {
+            guard !settings.tlsPin.isEmpty else {
+                homeReachable = false
+                lastError = "Pair this phone so the TLS pin can be stored before a home upload."
+                return
+            }
             let client = HomeClient(baseURL: url, pinSHA256: settings.tlsPin, allowCellular: false)
             homeReachable = await client.health()
         } else {
@@ -98,6 +118,7 @@ final class UploadEngine: ObservableObject {
         do {
             if job.destinationId == "home" {
                 guard homeReachable else { return }
+                guard !settings.tlsPin.isEmpty else { throw URLError(.serverCertificateUntrusted) }
                 guard let url = URL(string: settings.overlayEnabled && !settings.overlayURL.isEmpty ? settings.overlayURL : settings.homeServerURL) else { return }
                 let client = HomeClient(baseURL: url, pinSHA256: settings.tlsPin, allowCellular: false)
                 if let trip = trips.first(where: { $0.tripId == job.tripId }) {
@@ -153,19 +174,28 @@ final class UploadEngine: ObservableObject {
                 trips[tIndex].chunks[cIndex].receipts.append(receipt)
             }
         }
+        if job.objectKind == .eventBatch, var batch = trips[tIndex].eventBatch, batch.objectId == job.objectId {
+            if !batch.receipts.contains(where: { $0.destinationId == receipt.destinationId && $0.sha256 == receipt.sha256 }) {
+                batch.receipts.append(receipt)
+                trips[tIndex].eventBatch = batch
+            }
+        }
+        if job.objectKind == .tripManifest, var batch = trips[tIndex].manifest, batch.objectId == job.objectId {
+            if !batch.receipts.contains(where: { $0.destinationId == receipt.destinationId && $0.sha256 == receipt.sha256 }) {
+                batch.receipts.append(receipt)
+                trips[tIndex].manifest = batch
+            }
+        }
         onTripsChanged?(trips)
     }
 
     private func confirmAndDelete() {
-        let needed = Set(requiredDestinations())
+        let needed = requiredDestinations()
         for tIndex in trips.indices {
             for cIndex in trips[tIndex].clips.indices {
                 var clip = trips[tIndex].clips[cIndex]
                 if clip.uploadState == .deletedLocal { continue }
-                let confirmed = needed.allSatisfy { dest in
-                    clip.receipts.contains { $0.destinationId == dest && $0.sha256 == clip.sha256 }
-                }
-                guard confirmed else { continue }
+                guard TripRules.receiptsMatch(needed: needed, receipts: clip.receipts, sha256: clip.sha256) else { continue }
                 clip.uploadState = .deletePending
                 do {
                     try store.deleteLocalClip(trip: trips[tIndex], clip: clip)
@@ -175,14 +205,44 @@ final class UploadEngine: ObservableObject {
                     clip.wrappedContentKey = ""
                 } catch {
                     clip.uploadState = .deletePending
-                    clip.lockReason = clip.lockReason
                 }
                 trips[tIndex].clips[cIndex] = clip
             }
-            let remaining = trips[tIndex].clips.contains { $0.uploadState != .deletedLocal }
-            trips[tIndex].uploadState = remaining ? .partial : .deletedLocal
-            if trips[tIndex].clips.allSatisfy({ $0.uploadState == .deletedLocal }) {
+            for cIndex in trips[tIndex].chunks.indices {
+                var chunk = trips[tIndex].chunks[cIndex]
+                if chunk.uploadState == .deletedLocal { continue }
+                guard TripRules.receiptsMatch(needed: needed, receipts: chunk.receipts, sha256: chunk.sha256) else { continue }
+                chunk.uploadState = .deletePending
+                store.deleteLocalChunk(tripId: trips[tIndex].tripId, chunkId: chunk.chunkId)
+                chunk.uploadState = .deletedLocal
+                chunk.deletedAt = Date()
+                chunk.localPath = ""
+                trips[tIndex].chunks[cIndex] = chunk
+            }
+            if var batch = trips[tIndex].eventBatch, batch.uploadState != .deletedLocal,
+               TripRules.receiptsMatch(needed: needed, receipts: batch.receipts, sha256: batch.sha256) {
+                store.deleteLocalBatch(batch)
+                batch.uploadState = .deletedLocal
+                batch.deletedAt = Date()
+                batch.localPath = ""
+                trips[tIndex].eventBatch = batch
+            }
+            if var batch = trips[tIndex].manifest, batch.uploadState != .deletedLocal,
+               TripRules.receiptsMatch(needed: needed, receipts: batch.receipts, sha256: batch.sha256) {
+                store.deleteLocalBatch(batch)
+                batch.uploadState = .deletedLocal
+                batch.deletedAt = Date()
+                batch.localPath = ""
+                trips[tIndex].manifest = batch
+            }
+            let clipsGone = trips[tIndex].clips.allSatisfy { $0.uploadState == .deletedLocal }
+            let chunksGone = trips[tIndex].chunks.allSatisfy { $0.uploadState == .deletedLocal }
+            let eventsGone = trips[tIndex].eventBatch?.uploadState == .deletedLocal || trips[tIndex].eventBatch == nil
+            let manifestGone = trips[tIndex].manifest?.uploadState == .deletedLocal || trips[tIndex].manifest == nil
+            if clipsGone && chunksGone && eventsGone && manifestGone {
                 trips[tIndex].uploadState = .deletedLocal
+            } else if trips[tIndex].clips.contains(where: { $0.uploadState == .deletedLocal }) {
+                trips[tIndex].uploadState = .partial
             }
         }
         store.saveTrips(trips)
@@ -192,10 +252,16 @@ final class UploadEngine: ObservableObject {
     }
 
     private func fileURL(for job: UploadJob) -> URL {
-        if job.objectKind == .clip {
+        switch job.objectKind {
+        case .clip:
             return store.sealedClipURL(tripId: job.tripId, clipId: job.objectId)
+        case .trackChunk:
+            return store.sealedChunkURL(tripId: job.tripId, chunkId: job.objectId)
+        case .eventBatch:
+            return store.sealedEventsURL(tripId: job.tripId, objectId: job.objectId)
+        case .tripManifest:
+            return store.sealedManifestURL(tripId: job.tripId, objectId: job.objectId)
         }
-        return store.sealedChunkURL(tripId: job.tripId, chunkId: job.objectId)
     }
 
     private func cloud() -> CloudDestination? {
