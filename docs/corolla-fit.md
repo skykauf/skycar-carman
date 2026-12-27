@@ -4,7 +4,7 @@ The default Skycar dock stays the bare iPhone 16e dash mount. The iPhone 18 Pro 
 
 ![Placement guide: the dock on a 2022 Corolla sedan dash, left of the center screen, with the phone screen facing the driver](../hardware/corolla-mount.png)
 
-The picture is a placement guide, not a measured install. The dock render is overlaid on Toyota’s published 2022 Corolla SE Apex interior photo, [2022_Corolla-Apex_Interior_015](https://pressroom.toyota.com/image/2022_corolla-apex_interior_015/). In the picture the phone screen faces the driver, the rear camera faces the windshield, and the base sits on the upper dash left of the center screen. The phone is drawn clear of the glass. The overlay scale is approximate.
+The picture is a placement guide, not a measured install. The dock render is overlaid on a published 2022 Toyota Corolla SE dashboard photo, credited to Toyota and shown on [TopSpeed’s 2022 Corolla page](https://www.topspeed.com/toyota/corolla/2022/). The earlier SE Apex interior photo hid the mount behind the steering wheel, so this wider dash view is the base. In the picture the phone screen faces the driver, the rear camera faces the windshield, and the base sits on the upper dash left of the center screen. The phone stays clear of the glass and does not cover the instrument cluster. The overlay scale is approximate.
 
 ## Placement
 
