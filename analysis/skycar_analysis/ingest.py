@@ -27,7 +27,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from .crypto import SealError, open_object
+from .crypto import SealError, open_stored
 from .geo import parse_time
 from .models import ClipRecord, EventRecord, MotionSample, TrackPoint, TripBundle
 
@@ -46,7 +46,7 @@ def discover_trips(root: Path) -> list[Path]:
     # Prefer the shallowest unique trip ids if both phone and server copies exist.
     by_id: dict[str, Path] = {}
     for path in found:
-        trip_id = path.name
+        trip_id = path.name.lower()
         previous = by_id.get(trip_id)
         if previous is None or len(path.parts) < len(previous.parts):
             by_id[trip_id] = path
@@ -57,21 +57,22 @@ def load_trip(
     trip_dir: Path,
     *,
     archive_key: bytes | None = None,
+    storage_key: bytes | None = None,
     work_dir: Path | None = None,
 ) -> TripBundle:
     trip_dir = trip_dir.resolve()
     trip_path = trip_dir / "trip.json"
     if not trip_path.is_file():
         raise FileNotFoundError(f"no trip.json in {trip_dir}")
-    trip = json.loads(trip_path.read_text(encoding="utf-8"))
+    trip = _normalize_trip(json.loads(trip_path.read_text(encoding="utf-8")))
     trip_id = str(trip.get("trip_id") or trip_dir.name)
     layout = _layout_name(trip_dir)
     warnings: list[str] = []
     scratch = work_dir or Path(tempfile.mkdtemp(prefix="skycar-open-"))
 
-    points = _load_tracks(trip_dir, trip_id, archive_key, scratch, warnings)
-    events = _load_events(trip_dir, trip_id, warnings)
-    clips = _load_clips(trip_dir, trip_id, archive_key, scratch, warnings)
+    points = _load_tracks(trip_dir, trip_id, archive_key, storage_key, scratch, warnings)
+    events = _load_events(trip_dir, trip_id, trip, warnings)
+    clips = _load_clips(trip_dir, trip_id, trip, archive_key, storage_key, scratch, warnings)
     motion = _load_motion(trip_dir, warnings)
     if not points:
         warnings.append("no track points were loaded")
@@ -103,6 +104,7 @@ def _load_tracks(
     trip_dir: Path,
     trip_id: str,
     archive_key: bytes | None,
+    storage_key: bytes | None,
     scratch: Path,
     warnings: list[str],
 ) -> list[TrackPoint]:
@@ -115,10 +117,15 @@ def _load_tracks(
             if path.is_file() and path.name != "trip.gpx" and path.suffix in {".json", ".jsonl", ".sealed"}
         )
         sealed = [path for path in chunk_files if path.suffix == ".sealed"]
-        plain = [path for path in chunk_files if path.suffix != ".sealed"]
+        plain = []
+        for path in chunk_files:
+            if path.suffix == ".sealed":
+                continue
+            if _looks_like_track_file(path):
+                plain.append(path)
         chosen = plain or sealed
         for path in chosen:
-            payload = _read_maybe_sealed(path, archive_key, scratch, warnings)
+            payload = _read_maybe_sealed(path, archive_key, storage_key, scratch, warnings)
             if payload is None:
                 continue
             points.extend(_parse_track_payload(payload, path.name, warnings))
@@ -145,7 +152,7 @@ def _parse_track_payload(payload: bytes, name: str, warnings: list[str]) -> list
     points: list[TrackPoint] = []
     for record in records:
         try:
-            points.append(_point_from_record(record))
+            points.append(_point_from_record(_normalize_point(record)))
         except (KeyError, TypeError, ValueError):
             warnings.append(f"skipped a track point in {name}")
     return points
@@ -217,16 +224,17 @@ def _dedupe_points(points: list[TrackPoint]) -> list[TrackPoint]:
     return unique
 
 
-def _load_events(trip_dir: Path, trip_id: str, warnings: list[str]) -> list[EventRecord]:
+def _load_events(trip_dir: Path, trip_id: str, trip: dict, warnings: list[str]) -> list[EventRecord]:
+    records: list[dict] = []
     path = trip_dir / "events.jsonl"
-    if not path.is_file():
-        return []
+    if path.is_file():
+        records.extend(_json_objects(path.read_text(encoding="utf-8"), warnings))
+    if not records and isinstance(trip.get("events"), list):
+        records.extend(item for item in trip["events"] if isinstance(item, dict))
     events: list[EventRecord] = []
-    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
+    for record in records:
+        record = _normalize_event(record)
         try:
-            record = json.loads(line)
             events.append(
                 EventRecord(
                     event_id=record.get("event_id"),
@@ -238,8 +246,8 @@ def _load_events(trip_dir: Path, trip_id: str, warnings: list[str]) -> list[Even
                     source="recorded",
                 )
             )
-        except (KeyError, TypeError, ValueError, json.JSONDecodeError):
-            warnings.append(f"skipped events.jsonl line {line_no}")
+        except (KeyError, TypeError, ValueError):
+            warnings.append("skipped an event record")
     events.sort(key=lambda event: event.at)
     return events
 
@@ -247,22 +255,35 @@ def _load_events(trip_dir: Path, trip_id: str, warnings: list[str]) -> list[Even
 def _load_clips(
     trip_dir: Path,
     trip_id: str,
+    trip: dict,
     archive_key: bytes | None,
+    storage_key: bytes | None,
     scratch: Path,
     warnings: list[str],
 ) -> list[ClipRecord]:
     clips_dir = trip_dir / "clips"
-    if not clips_dir.is_dir():
-        return []
     meta_by_id: dict[str, dict] = {}
-    for path in clips_dir.glob("*.json"):
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            warnings.append(f"could not parse {path.name}")
-            continue
-        clip_id = str(record.get("clip_id") or path.stem)
-        meta_by_id[clip_id] = record
+    for record in trip.get("clips") or []:
+        if isinstance(record, dict):
+            normalized = _normalize_clip(record)
+            clip_id = str(normalized.get("clip_id") or "")
+            if clip_id:
+                meta_by_id[clip_id] = normalized
+    if clips_dir.is_dir():
+        for path in clips_dir.glob("*.json"):
+            try:
+                record = _normalize_clip(json.loads(path.read_text(encoding="utf-8")))
+            except json.JSONDecodeError:
+                warnings.append(f"could not parse {path.name}")
+                continue
+            clip_id = str(record.get("clip_id") or path.stem)
+            merged = dict(meta_by_id.get(clip_id, {}))
+            merged.update({key: value for key, value in record.items() if value is not None})
+            meta_by_id[clip_id] = merged
+    if not clips_dir.is_dir() and not meta_by_id:
+        return []
+    if not clips_dir.is_dir():
+        clips_dir.mkdir(parents=True, exist_ok=True)
 
     media: dict[str, Path] = {}
     sealed_only: dict[str, Path] = {}
@@ -284,7 +305,9 @@ def _load_clips(
         sealed = False
         notes: list[str] = []
         if media_path is None and clip_id in sealed_only:
-            opened = _open_sealed_file(sealed_only[clip_id], archive_key, scratch, warnings, suffix=".mp4")
+            opened = _open_sealed_file(
+                sealed_only[clip_id], archive_key, storage_key, scratch, warnings, suffix=".mp4"
+            )
             if opened is not None:
                 media_path = opened
                 sealed = True
@@ -353,12 +376,13 @@ def _load_motion(trip_dir: Path, warnings: list[str]) -> list[MotionSample]:
 def _read_maybe_sealed(
     path: Path,
     archive_key: bytes | None,
+    storage_key: bytes | None,
     scratch: Path,
     warnings: list[str],
 ) -> bytes | None:
     if path.suffix != ".sealed":
         return path.read_bytes()
-    opened = _open_sealed_file(path, archive_key, scratch, warnings, suffix=".json")
+    opened = _open_sealed_file(path, archive_key, storage_key, scratch, warnings, suffix=".json")
     if opened is None:
         return None
     return opened.read_bytes()
@@ -367,15 +391,20 @@ def _read_maybe_sealed(
 def _open_sealed_file(
     path: Path,
     archive_key: bytes | None,
+    storage_key: bytes | None,
     scratch: Path,
     warnings: list[str],
     suffix: str,
 ) -> Path | None:
+    blob = path.read_bytes()
+    if blob.startswith(b"SKYS") and storage_key is None:
+        warnings.append(f"{path.name} is wrapped by the home server; supply the storage key")
+        return None
     if archive_key is None:
         warnings.append(f"{path.name} is sealed; supply the archive key to decrypt it locally")
         return None
     try:
-        _header, plaintext = open_object(path.read_bytes(), archive_key)
+        plaintext = open_stored(blob, archive_key, storage_key)
     except SealError as exc:
         warnings.append(f"could not open {path.name}: {exc}")
         return None
@@ -404,3 +433,117 @@ def _optional_time(value):
 
 def new_id() -> str:
     return str(uuid.uuid4())
+
+
+_TRIP_KEYS = {
+    "tripId": "trip_id",
+    "deviceId": "device_id",
+    "startedAt": "started_at",
+    "endedAt": "ended_at",
+    "startReason": "start_reason",
+    "endReason": "end_reason",
+    "distanceM": "distance_m",
+    "clipCount": "clip_count",
+    "videoGapCount": "video_gap_count",
+    "uploadState": "upload_state",
+    "requiredDestinations": "required_destinations",
+}
+_POINT_KEYS = {
+    "speedMps": "speed_mps",
+    "courseDeg": "course_deg",
+    "hAccuracyM": "h_accuracy_m",
+    "altitudeM": "altitude_m",
+}
+_EVENT_KEYS = {
+    "eventId": "event_id",
+    "tripId": "trip_id",
+    "clipId": "clip_id",
+}
+_CLIP_KEYS = {
+    "clipId": "clip_id",
+    "tripId": "trip_id",
+    "startedAt": "started_at",
+    "endedAt": "ended_at",
+    "durationMs": "duration_ms",
+    "hasAudio": "has_audio",
+    "lockReason": "lock_reason",
+    "byteSize": "byte_size",
+    "wrappedContentKey": "wrapped_content_key",
+    "localPath": "local_path",
+    "uploadState": "upload_state",
+    "deletedAt": "deleted_at",
+}
+
+
+def _rename(record: dict, mapping: dict[str, str]) -> dict:
+    out = dict(record)
+    for src, dest in mapping.items():
+        if dest not in out and src in out:
+            out[dest] = out[src]
+    return out
+
+
+def _normalize_trip(record: dict) -> dict:
+    trip = _rename(record, _TRIP_KEYS)
+    if isinstance(trip.get("clips"), list):
+        trip["clips"] = [_normalize_clip(item) if isinstance(item, dict) else item for item in trip["clips"]]
+    if isinstance(trip.get("events"), list):
+        trip["events"] = [_normalize_event(item) if isinstance(item, dict) else item for item in trip["events"]]
+    return trip
+
+
+def _normalize_point(record: dict) -> dict:
+    return _rename(record, _POINT_KEYS)
+
+
+def _normalize_event(record: dict) -> dict:
+    return _rename(record, _EVENT_KEYS)
+
+
+def _normalize_clip(record: dict) -> dict:
+    clip = _rename(record, _CLIP_KEYS)
+    if not clip.get("clip_id") and clip.get("object_id"):
+        clip["clip_id"] = clip["object_id"]
+    return clip
+
+
+def _looks_like_track_file(path: Path) -> bool:
+    try:
+        text = path.read_text(encoding="utf-8").lstrip()
+    except OSError:
+        return False
+    if text.startswith("["):
+        return True
+    if not text.startswith("{"):
+        return "lat" in text
+    try:
+        obj = json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    if isinstance(obj.get("points"), list):
+        return True
+    return "lat" in obj and "lon" in obj
+
+
+def _json_objects(text: str, warnings: list[str]) -> list[dict]:
+    """Read JSONL, including pretty-printed objects written by the phone."""
+    decoder = json.JSONDecoder()
+    records: list[dict] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        while index < length and text[index].isspace():
+            index += 1
+        if index >= length:
+            break
+        try:
+            obj, end = decoder.raw_decode(text, index)
+        except json.JSONDecodeError:
+            warnings.append("skipped unreadable event text")
+            break
+        if isinstance(obj, dict):
+            records.append(obj)
+        elif isinstance(obj, list):
+            records.extend(item for item in obj if isinstance(item, dict))
+        index = end
+    return records

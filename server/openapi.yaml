@@ -54,10 +54,26 @@ paths:
           description: Pairing code rejected
   /v1/session:
     post:
-      summary: Issue a short-lived access token after a signed challenge
+      summary: Issue a challenge, then a short-lived access token after a signed challenge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id]
+              properties:
+                device_id:
+                  type: string
+                  format: uuid
+                challenge:
+                  type: string
+                signature:
+                  type: string
+                  description: Device signature over SESSION, device_id, and challenge.
       responses:
         "200":
-          description: Access token for subsequent requests
+          description: Challenge, or an access token for subsequent requests
         "401":
           description: Challenge signature rejected or device revoked
   /v1/trips/{trip_id}:
@@ -131,7 +147,7 @@ paths:
               properties:
                 object_kind:
                   type: string
-                  enum: [clip, track_chunk, trip_manifest]
+                  enum: [clip, track_chunk, trip_manifest, event_batch]
                 object_id:
                   type: string
                   format: uuid

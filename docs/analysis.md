@@ -31,9 +31,11 @@ devices/{device_id}/trips/{trip_id}/
 
 Plain JSON tracks, GPX, and decrypted `.mp4` or `.mov` clips are accepted so a trip can be reviewed after the owner opens the archive. A `.capture` file is treated as unfinished recorder output.
 
-Sealed files use the envelope in [sealed-format.md](sealed-format.md). The archive key comes from `--archive-key` or `SKYCAR_ARCHIVE_KEY`. The key is not written into the results. Temporary plaintext exists only in a private scratch directory for the length of the run.
+The phone writes trip and event JSON with its own field names (`tripId`, `speedMps`, and the rest). The server writes the snake_case names from the data model. The suite reads both.
 
-If `motion.jsonl` is present, the suite reads it. The current capture design does not require that file. Incident lock records that a tap or an accelerometer spike happened. It does not store a continuous motion trace.
+Sealed files use the envelope in [sealed-format.md](sealed-format.md). The archive key comes from `--archive-key` or `SKYCAR_ARCHIVE_KEY`. A home-server archive also needs `--storage-key` or `SKYCAR_STORAGE_KEY`, because the server wraps each client object again before writing disk. Keys are not written into the results. Temporary plaintext exists only in a private scratch directory for the length of the run.
+
+If `motion.jsonl` is present, the suite reads it. The app watches the accelerometer only to lock a clip when the magnitude passes about 2.6 g. It does not store that stream. Incident lock records that a tap or a spike happened.
 
 ## Run it
 
@@ -53,7 +55,7 @@ python3 -m skycar_analysis serve /tmp/skycar-analysis
 For a sealed archive:
 
 ```bash
-python3 -m skycar_analysis analyze /var/lib/skycar -o /var/lib/skycar-analysis --archive-key /path/to/local/archive-key
+python3 -m skycar_analysis analyze /var/lib/skycar -o /var/lib/skycar-analysis --archive-key /path/to/local/archive-key --storage-key /path/to/local/storage-key
 ```
 
 `/var/lib/skycar` is the placeholder storage root from the home-server doc. Use the owner's real root on that machine. Do not put the key, the root's real address, or the analysis output in this repository.

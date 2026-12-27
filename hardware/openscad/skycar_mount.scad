@@ -11,9 +11,10 @@
 //   openscad -D 'part="latch"'  -o latch.stl  skycar_mount.scad
 //   openscad -D 'part="arm"'    -o arm.stl    skycar_mount.scad
 //   openscad -D 'part="base"'   -o base.stl   skycar_mount.scad
-//   openscad -D 'part="gauge"'  -o gauge.stl  skycar_mount.scad
+//   openscad -D 'part="gauge"'   -o gauge.stl   skycar_mount.scad
+//   openscad -D 'part="latches"' -o latches.stl skycar_mount.scad
 
-part = "assembly"; // cradle | latch | arm | base | gauge | assembly
+part = "assembly"; // cradle | latch | latches | arm | base | gauge | assembly
 
 /* [Phone class — iPhone 18 Pro bare] */
 phone_w = 71.85;          // portrait width → landscape height
@@ -243,8 +244,14 @@ module assembly() {
             base();
 }
 
+module latches() {
+    latch();
+    translate([22, 0, 0]) latch();
+}
+
 if (part == "cradle") cradle();
 else if (part == "latch") latch();
+else if (part == "latches") latches();
 else if (part == "arm") arm();
 else if (part == "base") base();
 else if (part == "gauge") gauge();

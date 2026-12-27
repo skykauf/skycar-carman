@@ -10,7 +10,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .analyze import analyze_trip
-from .crypto import load_archive_key
+from .crypto import load_archive_key, load_storage_key
 from .device import select_device
 from .ingest import discover_trips, load_trip
 from .report import write_index, write_trip
@@ -28,6 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     analyze.add_argument("root", type=Path, help="Phone archive, home-server root, or one trip folder")
     analyze.add_argument("-o", "--output", type=Path, required=True, help="Private output folder")
     analyze.add_argument("--archive-key", type=Path, help="Local file with the archive key")
+    analyze.add_argument("--storage-key", type=Path, help="Local home-server storage key, if objects are wrapped")
     analyze.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda", "mps"])
     analyze.add_argument("--frames", type=int, default=6, help="Frames sampled from each clip")
 
@@ -65,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _analyze(args: argparse.Namespace) -> int:
     key = None
+    storage_key = None
     if args.archive_key or _needs_key_hint(args.root):
         try:
             key = load_archive_key(str(args.archive_key) if args.archive_key else None)
@@ -72,6 +74,14 @@ def _analyze(args: argparse.Namespace) -> int:
             if args.archive_key:
                 print(str(exc), file=sys.stderr)
                 return 2
+    if args.storage_key:
+        try:
+            storage_key = load_storage_key(str(args.storage_key))
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+    elif os_storage_key_present():
+        storage_key = load_storage_key(None)
     trips = discover_trips(args.root)
     if not trips:
         print(f"no trip.json found under {args.root}", file=sys.stderr)
@@ -80,7 +90,7 @@ def _analyze(args: argparse.Namespace) -> int:
     summaries = []
     with tempfile.TemporaryDirectory(prefix="skycar-analysis-") as scratch:
         for trip_dir in trips:
-            bundle = load_trip(trip_dir, archive_key=key, work_dir=Path(scratch))
+            bundle = load_trip(trip_dir, archive_key=key, storage_key=storage_key, work_dir=Path(scratch))
             result = analyze_trip(bundle, args.output, device_prefer=args.device, frame_count=args.frames)
             write_trip(args.output, result)
             summaries.append(result["summary"])
@@ -88,6 +98,12 @@ def _analyze(args: argparse.Namespace) -> int:
     write_index(args.output, summaries)
     print(f"review {args.output / 'index.html'}")
     return 0
+
+
+def os_storage_key_present() -> bool:
+    import os
+
+    return bool(os.environ.get("SKYCAR_STORAGE_KEY"))
 
 
 def _needs_key_hint(root: Path) -> bool:

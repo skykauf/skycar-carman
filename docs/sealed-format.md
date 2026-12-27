@@ -1,24 +1,22 @@
 # Sealed object format
 
-This is the on-disk envelope the analysis suite opens. It matches the security model: a random content key, AES-256-GCM, a unique nonce, and the object id plus destination id as authenticated data. The home server can store these bytes without the archive key.
+The phone writes this envelope. Analysis opens it only on the owner's machine, with the archive key. The home server can store the bytes without that key.
 
-All integers are big-endian.
+## Phone envelope `SKY1`
 
-| Offset | Size | Field |
-| --- | --- | --- |
-| 0 | 4 | Magic `SKYC` |
-| 4 | 1 | Version `1` |
-| 5 | 16 | Object id, UUID bytes |
-| 21 | 16 | Destination id, UUID bytes. All zero if the object was sealed before a destination was chosen. |
-| 37 | 12 | GCM nonce for the object body |
-| 49 | 2 | Length of the wrapped content key |
-| 51 | varies | Wrapped content key |
-| after | rest | Ciphertext and 16-byte GCM tag |
+| Field | Size |
+| --- | --- |
+| Magic `SKY1` | 4 |
+| Object id | 16 UUID bytes |
+| Object nonce | 12 |
+| Wrap nonce | 12 |
+| Wrapped content key | 32 ciphertext + 16 tag |
+| Object body | ciphertext + 16 tag |
 
-The content key is 32 random bytes. It is wrapped with AES-256-GCM under the archive key. The wrap blob is `nonce (12) || ciphertext || tag`, and the wrap authenticates the object id.
+The content key is 32 random bytes. Both AES-256-GCM operations authenticate the object id. The manifest SHA-256 is the hash of this client-sealed blob.
 
-The object body authenticates `object id || destination id`.
+## Home-server wrap `SKYS`
 
-SHA-256 in the trip manifest remains the hash of these sealed bytes, so a destination can verify storage without decrypting.
+The ingest server stores `SKYS || nonce (12) || AES-256-GCM(storage key, client blob)`, authenticating the magic `SKYS`. Analysis of a server archive needs that local storage key as well as the archive key. The storage key stays on the server host and is not committed.
 
-The archive key, recovery phrase, and unwrapped content keys do not belong in this repository.
+The archive key, recovery phrase, storage key, and unwrapped content keys do not belong in this repository.

@@ -15,14 +15,22 @@ credentials.json
 data/
 footage/
 analysis-out/
-*.sealed
 archive-key
 archive-key.txt
+server/local/
+server/config.toml
+*.sqlite
 
 # Python
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+ios/**/xcuserdata/
 
 # Editor and OS
 .DS_Store
