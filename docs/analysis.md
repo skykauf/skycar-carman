@@ -31,7 +31,7 @@ devices/{device_id}/trips/{trip_id}/
 
 Plain JSON tracks, GPX, and decrypted `.mp4` or `.mov` clips are accepted so a trip can be reviewed after the owner opens the archive. A `.capture` file is treated as unfinished recorder output.
 
-The phone writes trip and event JSON with its own field names (`tripId`, `speedMps`, and the rest). The server writes the snake_case names from the data model. The suite reads both.
+The phone writes trip and event JSON with its own field names (`tripId`, `speedMps`, and the rest). The home upload sends the snake_case trip, clip, and event fields the analysis suite uses, including clip duration, lock, and event `clip_id`. The suite reads both the phone camelCase layout and the server snake_case layout.
 
 Sealed files use the envelope in [sealed-format.md](sealed-format.md). The archive key comes from `--archive-key` or `SKYCAR_ARCHIVE_KEY`. A home-server archive also needs `--storage-key` or `SKYCAR_STORAGE_KEY`, because the server wraps each client object again before writing disk. Keys are not written into the results. Temporary plaintext exists only in a private scratch directory for the length of the run.
 

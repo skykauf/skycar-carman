@@ -130,7 +130,8 @@ class ProjectLayoutTests(unittest.TestCase):
         self.assertIn("handleEventsForBackgroundURLSession", delegate)
         self.assertIn("BackgroundTransfer.shared.upload", home)
         self.assertIn("waitsForConnectivity = true", transfer)
-        self.assertIn("allowsCellularAccess = false", transfer)
+        self.assertIn("allowsCellularAccess = allowCellular", transfer)
+        self.assertIn("allowCellular: false", transfer)
 
     def test_sealed_events_manifests_and_chunk_delete(self):
         model = read(APP / "AppModel.swift")
@@ -146,6 +147,65 @@ class ProjectLayoutTests(unittest.TestCase):
         self.assertIn('stopTrip(reason: "stationary")', model)
         self.assertIn("evictUnlockedIfNeeded", model)
         self.assertIn('stopTrip(reason: "storage")', model)
+
+    def test_trip_detail_map_gaps_and_destination_playback(self):
+        trips = read(APP / "Views" / "TripsView.swift")
+        model = read(APP / "AppModel.swift")
+        home = read(APP / "Upload" / "HomeClient.swift")
+        self.assertIn("MapPolyline", trips)
+        self.assertIn("camera_gap_start", trips)
+        self.assertIn("Play destination copy", trips)
+        self.assertIn("Export GPX", trips)
+        self.assertIn("func decryptedClipURL", model)
+        self.assertIn("fetchObject", home)
+        self.assertIn("/v1/objects/", home)
+
+    def test_cloud_clients_and_cellular_policy(self):
+        cloud = read(APP / "Upload" / "CloudDestinations.swift")
+        engine = read(APP / "Upload" / "UploadEngine.swift")
+        settings = read(APP / "Views" / "SettingsView.swift")
+        transfer = read(APP / "Upload" / "BackgroundTransfer.swift")
+        self.assertIn("func fetch(objectId:", cloud)
+        self.assertIn("AWS4-HMAC-SHA256", cloud)
+        self.assertIn("x-amz-security-token", cloud)
+        self.assertIn("CloudStore.sha256Hex(stored) == sha256", cloud)
+        self.assertIn("allowCellularCloud", engine)
+        self.assertIn("allowCellularHome", engine)
+        self.assertIn("Allow cellular upload to home", settings)
+        self.assertIn("Allow cellular upload to cloud", settings)
+        self.assertIn("allowCellular: Bool = false", transfer)
+        self.assertIn("requiredDestinations.isEmpty ? requiredDestinations()", engine)
+
+    def test_crash_safe_trip_state_and_layout_files(self):
+        store = read(APP / "Storage" / "TripStore.swift")
+        model = read(APP / "AppModel.swift")
+        self.assertIn("pending.json", store)
+        self.assertIn("writeClipSidecars", store)
+        self.assertIn("savePendingPoints", model)
+        self.assertIn("recoverPendingPoints", model)
+        self.assertIn("recoverLooseSealedClips", model)
+        self.assertIn('clips/\\(clipId.uuidString).json', store)
+
+    def test_home_upload_sends_analysis_fields(self):
+        home = read(APP / "Upload" / "HomeClient.swift")
+        self.assertIn('"duration_ms"', home)
+        self.assertIn('"video_gap_count"', home)
+        self.assertIn('"clip_id"', home)
+        self.assertIn('"end_reason"', home)
+        self.assertIn('"locked"', home)
+
+    def test_app_icon_is_opaque_and_wired(self):
+        icon = IOS / "Skycar" / "Assets.xcassets" / "AppIcon.appiconset" / "AppIcon.png"
+        pbx = read(IOS / "Skycar.xcodeproj" / "project.pbxproj")
+        self.assertTrue(icon.is_file())
+        data = icon.read_bytes()
+        self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertEqual(data[25], 2)  # RGB, no alpha
+        width = int.from_bytes(data[16:20], "big")
+        height = int.from_bytes(data[20:24], "big")
+        self.assertEqual((width, height), (1024, 1024))
+        self.assertIn("Assets.xcassets", pbx)
+        self.assertIn("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon", pbx)
 
     def test_repo_stays_free_of_secrets_and_real_addresses(self):
         scanned = []

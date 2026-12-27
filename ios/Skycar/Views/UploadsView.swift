@@ -11,7 +11,7 @@ struct UploadsView: View {
                     Text("Bytes remaining \(model.uploads.jobs.reduce(0) { $0 + max($1.byteSize - $1.uploadOffset, 0) })")
                     Text(model.uploads.homeReachable ? "Home path: reachable" : "Home path: none")
                     Text(model.uploads.cloudReachable ? "Cloud path: reachable" : "Cloud path: none")
-                    Text("Cellular upload is off unless enabled for that destination.")
+                    Text(cellularSummary)
                     if let err = model.uploads.lastError {
                         Text("Last integrity or upload error: \(err)").foregroundStyle(.red)
                     }
@@ -36,5 +36,11 @@ struct UploadsView: View {
             }
             .task { await model.syncNow() }
         }
+    }
+
+    private var cellularSummary: String {
+        let home = model.settings.allowCellularHome ? "on" : "off"
+        let cloud = model.settings.allowCellularCloud ? "on" : "off"
+        return "Cellular upload: home \(home), cloud \(cloud)."
     }
 }

@@ -29,9 +29,10 @@ final class UploadEngine: ObservableObject {
 
     func enqueue(trip: TripRecord) {
         var next = jobs
+        let destinations = trip.requiredDestinations.isEmpty ? requiredDestinations() : trip.requiredDestinations
         func add(kind: ObjectKind, id: UUID, sha: String, size: Int) {
-            for dest in requiredDestinations() {
-                if dest == "cloud" && settings.cloudReplicationByHome && settings.destinationPolicy == .homeAndCloud {
+            for dest in destinations {
+                if dest == "cloud" && settings.cloudReplicationByHome && destinations.contains("home") && destinations.contains("cloud") {
                     continue
                 }
                 if next.contains(where: { $0.objectId == id && $0.destinationId == dest && $0.sha256 == sha }) { continue }
@@ -101,15 +102,20 @@ final class UploadEngine: ObservableObject {
             guard !settings.tlsPin.isEmpty else {
                 homeReachable = false
                 lastError = "Pair this phone so the TLS pin can be stored before a home upload."
+                if requiredDestinations().contains("cloud") && !(settings.cloudReplicationByHome && settings.destinationPolicy == .homeAndCloud) {
+                    cloudReachable = await cloudDestination()?.probe() ?? false
+                }
                 return
             }
-            let client = HomeClient(baseURL: url, pinSHA256: settings.tlsPin, allowCellular: false)
+            let client = HomeClient(baseURL: url, pinSHA256: settings.tlsPin, allowCellular: settings.allowCellularHome)
             homeReachable = await client.health()
         } else {
             homeReachable = false
         }
-        if requiredDestinations().contains("cloud") {
-            cloudReachable = await cloud()?.probe() ?? false
+        if requiredDestinations().contains("cloud") && !(settings.cloudReplicationByHome && settings.destinationPolicy == .homeAndCloud) {
+            cloudReachable = await cloudDestination()?.probe() ?? false
+        } else {
+            cloudReachable = false
         }
     }
 
@@ -120,7 +126,7 @@ final class UploadEngine: ObservableObject {
                 guard homeReachable else { return }
                 guard !settings.tlsPin.isEmpty else { throw URLError(.serverCertificateUntrusted) }
                 guard let url = URL(string: settings.overlayEnabled && !settings.overlayURL.isEmpty ? settings.overlayURL : settings.homeServerURL) else { return }
-                let client = HomeClient(baseURL: url, pinSHA256: settings.tlsPin, allowCellular: false)
+                let client = HomeClient(baseURL: url, pinSHA256: settings.tlsPin, allowCellular: settings.allowCellularHome)
                 if let trip = trips.first(where: { $0.tripId == job.tripId }) {
                     try await client.putTrip(trip)
                     try await client.putEvents(trip: trip)
@@ -143,11 +149,11 @@ final class UploadEngine: ObservableObject {
                 applyReceipt(receipt, job: job)
                 job.state = .confirmed
             } else {
-                guard cloudReachable, let dest = cloud() else { return }
+                guard cloudReachable, let dest = cloudDestination() else { return }
                 let file = fileURL(for: job)
                 job.state = .uploading
                 jobs[jobIndex] = job
-                let receipt = try await dest.put(objectId: job.objectId, sha256: job.sha256, file: file, allowCellular: false)
+                let receipt = try await dest.put(objectKind: job.objectKind.rawValue, objectId: job.objectId, sha256: job.sha256, file: file, allowCellular: settings.allowCellularCloud)
                 guard receipt.sha256 == job.sha256 else { throw URLError(.cannotDecodeContentData) }
                 applyReceipt(receipt, job: job)
                 job.state = .confirmed
@@ -190,8 +196,8 @@ final class UploadEngine: ObservableObject {
     }
 
     private func confirmAndDelete() {
-        let needed = requiredDestinations()
         for tIndex in trips.indices {
+            let needed = trips[tIndex].requiredDestinations.isEmpty ? requiredDestinations() : trips[tIndex].requiredDestinations
             for cIndex in trips[tIndex].clips.indices {
                 var clip = trips[tIndex].clips[cIndex]
                 if clip.uploadState == .deletedLocal { continue }
@@ -264,12 +270,12 @@ final class UploadEngine: ObservableObject {
         }
     }
 
-    private func cloud() -> CloudDestination? {
-        if settings.cloudKind == "drive", let url = URL(string: settings.cloudEndpoint) {
+    func cloudDestination() -> CloudDestination? {
+        if settings.cloudKind == "drive", let url = URL(string: settings.cloudEndpoint), !settings.cloudEndpoint.isEmpty {
             return DriveDestination(folderURL: url, destinationId: "cloud")
         }
         if let url = URL(string: settings.cloudEndpoint), !settings.cloudFolder.isEmpty {
-            return S3Destination(endpoint: url, bucket: settings.cloudFolder, region: "us-east-1", destinationId: "cloud")
+            return S3Destination(endpoint: url, bucket: settings.cloudFolder, region: settings.cloudRegion, destinationId: "cloud")
         }
         return nil
     }

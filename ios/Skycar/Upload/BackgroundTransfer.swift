@@ -3,6 +3,7 @@ import Foundation
 final class BackgroundTransfer: NSObject, URLSessionDelegate, URLSessionTaskDelegate, URLSessionDataDelegate {
     static let shared = BackgroundTransfer()
     static let sessionIdentifier = "app.skycar.sealed-upload"
+    static let cellularSessionIdentifier = "app.skycar.sealed-upload.cellular"
 
     var pinSHA256 = ""
     var pinnedHost = ""
@@ -11,6 +12,7 @@ final class BackgroundTransfer: NSObject, URLSessionDelegate, URLSessionTaskDele
     var backgroundCompletion: (() -> Void)?
 
     private var session: URLSession!
+    private var cellularSession: URLSession!
     private var waiters: [Int: CheckedContinuation<(Data, URLResponse), Error>] = [:]
     private var buffers: [Int: Data] = [:]
     private let lock = NSLock()
@@ -21,23 +23,32 @@ final class BackgroundTransfer: NSObject, URLSessionDelegate, URLSessionTaskDele
     }
 
     func reconnect() {
-        if session != nil { return }
-        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
+        if session == nil {
+            session = makeSession(identifier: Self.sessionIdentifier, allowCellular: false)
+        }
+        if cellularSession == nil {
+            cellularSession = makeSession(identifier: Self.cellularSessionIdentifier, allowCellular: true)
+        }
+    }
+
+    private func makeSession(identifier: String, allowCellular: Bool) -> URLSession {
+        let config = URLSessionConfiguration.background(withIdentifier: identifier)
         config.sessionSendsLaunchEvents = true
         config.isDiscretionary = false
         config.waitsForConnectivity = true
-        config.allowsCellularAccess = false
+        config.allowsCellularAccess = allowCellular
         config.tlsMinimumSupportedProtocolVersion = .TLSv13
-        session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
-    func upload(request: URLRequest, from file: URL) async throws -> (Data, URLResponse) {
+    func upload(request: URLRequest, from file: URL, allowCellular: Bool = false) async throws -> (Data, URLResponse) {
         reconnect()
         var uploadRequest = request
         uploadRequest.httpBody = nil
-        uploadRequest.allowsCellularAccess = false
+        uploadRequest.allowsCellularAccess = allowCellular
+        let active = allowCellular ? cellularSession! : session!
         return try await withCheckedThrowingContinuation { continuation in
-            let task = session.uploadTask(with: uploadRequest, fromFile: file)
+            let task = active.uploadTask(with: uploadRequest, fromFile: file)
             lock.lock()
             waiters[task.taskIdentifier] = continuation
             buffers[task.taskIdentifier] = Data()

@@ -14,10 +14,15 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install check dependencies
-        run: python3 -m pip install cryptography
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install cryptography numpy
       - name: Run iOS Linux checks
         working-directory: ios/tests
-        run: python3 -m unittest test_ios_app
+        run: python3 -m unittest test_ios_app test_pipeline_layout
       - name: Run home ingest tests
         working-directory: server
         run: PYTHONPATH=. python3 -m unittest tests.test_ingest
+      - name: Run analysis tests
+        run: PYTHONPATH=analysis python3 -m unittest discover -s analysis/tests

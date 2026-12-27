@@ -327,6 +327,73 @@ class IngestTests(unittest.TestCase):
         self.assertEqual(status, 422, payload)
         self.assertIsNone(self.ingest.ciphertext(object_id))
 
+    def test_full_trip_fields_and_object_download(self):
+        device, token = self.pair_and_token()
+        trip_id = str(uuid.uuid4())
+        clip_id = str(uuid.uuid4())
+        blob = os.urandom(800)
+        digest = sha256_hex(blob)
+        trip = {
+            "started_at": "2026-12-27T00:00:00Z",
+            "ended_at": "2026-12-27T00:01:00Z",
+            "start_reason": "manual",
+            "end_reason": "manual",
+            "distance_m": 120.0,
+            "clip_count": 1,
+            "video_gap_count": 1,
+            "locked": True,
+            "clips": [
+                {
+                    "clip_id": clip_id,
+                    "duration_ms": 8000,
+                    "locked": True,
+                    "lock_reason": "manual",
+                    "started_at": "2026-12-27T00:00:00Z",
+                    "has_audio": False,
+                }
+            ],
+        }
+        status, _, _, _ = self.signed(device, token, "PUT", f"/v1/trips/{trip_id}", json.dumps(trip).encode())
+        self.assertEqual(status, 200)
+        status, payload, _, _ = self.signed(
+            device,
+            token,
+            "POST",
+            "/v1/uploads",
+            json.dumps(
+                {
+                    "object_kind": "clip",
+                    "object_id": clip_id,
+                    "trip_id": trip_id,
+                    "sha256": digest,
+                    "byte_size": len(blob),
+                }
+            ).encode(),
+        )
+        self.assertEqual(status, 201, payload)
+        upload_id = payload["upload_id"]
+        timestamp = str(int(time.time()))
+        nonce = os.urandom(16).hex()
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "X-Skycar-Timestamp": timestamp,
+            "X-Skycar-Nonce": nonce,
+            "X-Skycar-Signature": device.sign(canonical_request("PATCH", f"/v1/uploads/{upload_id}", timestamp, nonce, blob)),
+            "Upload-Offset": "0",
+            "Content-Type": "application/offset+octet-stream",
+        }
+        status, _, _, _ = self.client.request("PATCH", f"/v1/uploads/{upload_id}", blob, headers)
+        self.assertEqual(status, 204)
+        status, receipt, _, _ = self.signed(device, token, "POST", f"/v1/uploads/{upload_id}/complete", b"")
+        self.assertEqual(status, 200, receipt)
+        sidecar = json.loads((self.cfg.storage_root / "devices" / device.device_id / "trips" / trip_id / "clips" / f"{clip_id}.json").read_text())
+        self.assertEqual(sidecar["duration_ms"], 8000)
+        self.assertTrue(sidecar["locked"])
+        status, _, hdrs, body = self.signed(device, token, "GET", f"/v1/objects/{clip_id}")
+        self.assertEqual(status, 200)
+        self.assertEqual(body, blob)
+        self.assertEqual(hdrs.get("x-skycar-sha256"), digest)
+
     def test_pairing_code_is_single_use(self):
         device = Device()
         code = self.ingest.issue_pairing_code()

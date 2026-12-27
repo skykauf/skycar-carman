@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from skycar_analysis.analyze import analyze_trip
-from skycar_analysis.crypto import open_object, seal_at_rest, seal_object
+from skycar_analysis.crypto import load_key_file, open_object, seal_at_rest, seal_object
 from skycar_analysis.device import select_device
 from skycar_analysis.ingest import discover_trips, load_trip
 from skycar_analysis.report import write_index, write_trip
@@ -135,6 +135,21 @@ class AnalysisTests(unittest.TestCase):
             self.assertEqual(bundle.events[0].kind, "trip_start")
             self.assertEqual(bundle.clips[0].duration_ms, 4000)
             self.assertEqual(bundle.trip["started_at"], "2026-06-01T16:00:00Z")
+
+    def test_storage_key_file_keeps_raw_bytes(self):
+        # Leading and trailing bytes that bytes.strip() would remove.
+        raw = b"\n" + bytes([7]) * 30 + b" "
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "storage.key"
+            path.write_bytes(raw)
+            loaded = load_key_file(str(path), "", "storage key")
+            self.assertEqual(len(loaded), 32)
+            self.assertTrue(loaded == raw)
+            hex_path = Path(tmp) / "storage.hex"
+            hex_path.write_text(bytes(range(32)).hex() + "\n", encoding="ascii")
+            from_hex = load_key_file(str(hex_path), "", "storage key")
+            self.assertEqual(len(from_hex), 32)
+            self.assertTrue(from_hex == bytes(range(32)))
 
     def test_cpu_device_fallback(self):
         device = select_device("cpu")

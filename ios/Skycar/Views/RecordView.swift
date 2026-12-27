@@ -44,6 +44,9 @@ struct RecordView: View {
                     .font(.footnote)
                 Text("Free space \(ByteCountFormatter.string(fromByteCount: model.store.freeBytes(), countStyle: .file)) · about \(TripRules.estimatedMinutes(freeBytes: model.store.freeBytes(), quality: model.settings.videoQuality)) min")
                 Text(model.uploads.homeReachable ? "Home reachable" : "Home queued only")
+                if model.settings.destinationPolicy != .home {
+                    Text(model.uploads.cloudReachable ? "Cloud reachable" : "Cloud queued only")
+                }
                 Text("CarPlay stays on the car screen. Leave Skycar in the foreground while driving.")
                     .font(.footnote)
                 Button("Start trip") {

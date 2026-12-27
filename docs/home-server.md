@@ -54,6 +54,7 @@ No shared password is baked into the app binary. A bearer token alone is not suf
 | `PUT` | `/v1/trips/{trip_id}/events` | Idempotent event batch |
 | `GET` | `/v1/trips` | List trips for this device |
 | `GET` | `/v1/trips/{trip_id}` | Trip detail and object states |
+| `GET` | `/v1/objects/{object_id}` | Client-sealed bytes for destination playback after local deletion |
 
 Upload rules:
 

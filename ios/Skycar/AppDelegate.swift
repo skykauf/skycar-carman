@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         handleEventsForBackgroundURLSession identifier: String,
         completionHandler: @escaping () -> Void
     ) {
-        guard identifier == BackgroundTransfer.sessionIdentifier else {
+        guard identifier == BackgroundTransfer.sessionIdentifier || identifier == BackgroundTransfer.cellularSessionIdentifier else {
             completionHandler()
             return
         }

@@ -266,7 +266,7 @@ def _load_clips(
     for record in trip.get("clips") or []:
         if isinstance(record, dict):
             normalized = _normalize_clip(record)
-            clip_id = str(normalized.get("clip_id") or "")
+            clip_id = str(normalized.get("clip_id") or "").lower()
             if clip_id:
                 meta_by_id[clip_id] = normalized
     if clips_dir.is_dir():
@@ -276,7 +276,7 @@ def _load_clips(
             except json.JSONDecodeError:
                 warnings.append(f"could not parse {path.name}")
                 continue
-            clip_id = str(record.get("clip_id") or path.stem)
+            clip_id = str(record.get("clip_id") or path.stem).lower()
             merged = dict(meta_by_id.get(clip_id, {}))
             merged.update({key: value for key, value in record.items() if value is not None})
             meta_by_id[clip_id] = merged
@@ -291,9 +291,9 @@ def _load_clips(
         if not path.is_file():
             continue
         if path.suffix in VIDEO_SUFFIXES:
-            media[path.stem] = path
+            media[path.stem.lower()] = path
         elif path.suffix == ".sealed":
-            sealed_only[path.stem] = path
+            sealed_only[path.stem.lower()] = path
         elif path.suffix == ".capture":
             warnings.append(f"{path.name} is raw capture; seal and remove it before archive analysis")
 
