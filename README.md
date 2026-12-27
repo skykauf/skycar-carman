@@ -18,6 +18,7 @@ This repository is public. It holds the product design, the iOS app, the home in
 - [Hardware](docs/hardware.md) — phone class, retention, cable routing, heat, print guidance
 - [Dock assembly](docs/assembly.md)
 - [Driving analysis](docs/analysis.md) — trips, events, and review on the owner's machine
+- [Analysis API](docs/analysis-api.md) — stored and returned analysis fields, commands, and local review endpoints
 - [Sealed object format](docs/sealed-format.md)
 
 ## iOS app
