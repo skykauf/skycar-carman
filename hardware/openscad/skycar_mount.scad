@@ -1,14 +1,15 @@
 // Skycar dash dock — parametric OpenSCAD source
 // Units: millimetres. Designed for FDM in PETG or ASA.
 //
-// Default phone class: iPhone 18 Pro, bare (no case), landscape.
-// Envelope and camera layout from Apple's dimensional drawing dated 2026-09-09:
-//   https://developer.apple.com/download/files/accessories/dimensional-drawings/iphone-18-pro.pdf
-// Body 150.01 × 71.85 × 8.75 mm. Camera cover glass stands 4.89 mm proud of the back.
+// Default phone class: iPhone 16e, bare (no case), landscape.
+// Envelope and camera layout from Apple's dimensional drawing dated 2025-03-17:
+//   https://developer.apple.com/download/files/accessories/dimensional-drawings/iphone-16e.pdf
+// Body 146.71 × 71.52 × 7.80 mm. Camera cover glass stands 1.68 mm proud of the back.
+// The iPhone 18 Pro dock remains an option under hardware/options/iphone-18-pro/.
 //
 // Landscape, seen from the driver: camera end is −X, USB-C is +X.
-// Portrait top becomes the camera end. Seen from the back, the lenses sit
-// toward the top long edge and the flash / LiDAR sit toward the bottom.
+// Portrait top becomes the camera end. Seen from the back, the single rear
+// camera sits toward the top long edge. The rear mic and flash sit below it.
 //
 // Print one part at a time:
 //   openscad -D 'part="cradle"' -o cradle.stl skycar_mount.scad
@@ -20,53 +21,48 @@
 
 part = "assembly"; // cradle | latch | latches | arm | base | gauge | assembly
 
-/* [Phone class — iPhone 18 Pro bare] */
-phone_w = 71.85;          // portrait width → landscape height
-phone_h = 150.01;         // portrait height → landscape width
-phone_t = 8.75;
-corner_r = 8.46;
-camera_plateau = 2.78;    // back glass to camera plateau
-camera_glass = 2.11;      // plateau to cover glass
-camera_stack = 4.89;      // cover glass proud of the back glass
+/* [Phone class — iPhone 16e bare] */
+phone_w = 71.52;          // portrait width → landscape height
+phone_h = 146.71;         // portrait height → landscape width
+phone_t = 7.80;
+corner_r = 11.30;         // circular fit to Apple's corner-profile points
+camera_plateau = 0.00;    // 16e has no separate camera plateau
+camera_glass = 1.68;      // back glass to camera cover glass
+camera_stack = 1.68;      // cover glass proud of the back glass
 xy_clearance = 0.55;      // per side; raise toward 1.2 for a thin case
 z_clearance = 0.45;
 
 // Rear features, millimetres from the portrait top and from the left edge
 // as seen from the back. Window diameters are the drawing callouts.
-lens_d = 16.58;
-flash_d = 6.90;
-cam_uw_top = 14.37;       // ultra-wide, 125° keep-out
-cam_uw_left = 14.37;
-cam_main_top = 33.61;     // main / wide, 90° keep-out
-cam_main_left = 14.37;
-cam_tele_top = 23.99;     // telephoto, 34° keep-out
-cam_tele_left = 32.49;
-flash_top = 13.82;
-flash_left = 58.03;
-mic_top = 23.99;
-mic_left = 58.03;
-lidar_top = 34.16;
-lidar_left = 58.03;
+lens_d = 14.97;
+flash_d = 3.75;
+mic_d = 1.30;
+cam_main_top = 13.32;     // Fusion main, 82° keep-out
+cam_main_left = 13.32;
+mic_top = 13.32;
+mic_left = 24.30;
+flash_top = 13.32;
+flash_left = 29.68;
+camera_keepout_d = 16.91; // 82° cone base contacting the lens cover
 
-// Plateau measured on that drawing: about 62.0 × 38.2 mm, inset about
-// 4.9 mm from the portrait top and sides. Apple's camera keep-out runs
-// from the top edge to 58.01 mm and includes the blend below the plateau.
-camera_keepout_from_top = 58.01;
+// Apple's magnetic / optical camera keep-out is 36.03 mm wide and runs
+// 27.72 mm from the portrait top. Flash outer keep-out is 155°.
+camera_keepout_from_top = 27.72;
 camera_open_margin = 2.0;
-camera_chamfer = 1.6;
-// Back-wall ledge under the phone edge. The camera plateau is inset about
-// 4.9 mm, so a 2.6 mm pocket rim seats the back glass and stays clear of it.
-camera_rim = 2.6;
-camera_rim_from_top = 2.0;
+camera_chamfer = 2.0;
+// Side seating rim only. The camera-end back edge stays open so the
+// 155° flash cone and the 82° camera cone exit into free space.
+// The 82° cone clears about 3.5 mm from the phone edge at the outer face.
+camera_rim = 2.4;
 
 /* [Cradle] */
 wall = 3.2;
 back_wall = 3.2;
 bottom_lip = 1.8;
 cable_slot_w = 16.5;
-cable_slot_h = 8.6;
+cable_slot_h = 7.4;
 vent_w = 3.0;
-vent_h = 6.4;
+vent_h = 5.0;
 
 /* [17 mm ball joint] */
 ball_d = 16.8;            // sand to fit a commodity 17 mm socket if needed
@@ -91,7 +87,7 @@ eps = 0.06;
 
 inner_x = phone_h + 2 * xy_clearance;
 inner_y = phone_w + 2 * xy_clearance;
-// Back glass seats on the back wall. The camera plateau passes through
+// Back glass seats on the back wall. The camera glass passes through
 // the rear opening, so the pocket only needs the body thickness.
 inner_z = phone_t + z_clearance;
 outer_x = inner_x + 2 * wall;
@@ -150,18 +146,18 @@ module socket_cup(axis = "z") {
 }
 
 // Portrait back → landscape back. Camera end is −X. Portrait back-left,
-// where the three lenses sit, becomes the landscape top (+Y).
+// where the rear camera sits, becomes the landscape top (+Y).
 function land_x(from_top) = phone_x0 + from_top;
 function land_y(from_left) = phone_y0 + phone_w - from_left;
 
 module camera_back_cut(z0, depth, grow = 0) {
-    // Open the camera keep-out, and leave a rim so the back glass still
-    // seats. The rim sits outside the lens cones. The plateau drops through.
+    // Open the camera keep-out through the camera-end back edge.
+    // Leave side rims so the back glass still seats. The rims sit
+    // outside the 82° camera cone.
     rim = max(camera_rim - grow, 1.2);
-    x0 = phone_x0 + camera_rim_from_top - grow;
-    translate([x0, wall + rim, z0])
+    translate([-eps, wall + rim, z0])
         cube([
-            camera_open_x + grow - x0,
+            camera_open_x + grow + eps,
             inner_y - 2 * rim,
             depth
         ]);
@@ -183,11 +179,10 @@ module cradle() {
         // Phone pocket, open toward the driver (+Z).
         translate([wall, wall, back_wall])
             rounded_box(inner_x, inner_y, inner_z + 12, max(corner_r - 1.0, 2));
-        // Rear camera opening. Cover glass stands 1.69 mm past the outer
-        // face once the back glass seats, so the lenses look into free space.
+        // Rear camera opening. The 16e cover glass sits 1.52 mm behind
+        // the outer back face, so the opening and chamfer carry the
+        // 82° camera cone and the 155° flash cone out of the cradle.
         camera_back_cut(-eps, back_wall + 2 * eps, 0);
-        // 45° relief on the outer rim so the printed edge falls away from
-        // the 125° ultra-wide cone.
         hull() {
             camera_back_cut(-eps, eps, 0);
             camera_back_cut(camera_chamfer, eps, camera_chamfer);
@@ -202,9 +197,9 @@ module cradle() {
         // Side vents past the camera keep-out so the phone is not enclosed.
         for (i = [0 : 3]) {
             x = camera_open_x + 8 + i * 20;
-            translate([x, -eps, back_wall + 2.4])
+            translate([x, -eps, back_wall + 1.6])
                 cube([vent_w, wall + 2 * eps, vent_h]);
-            translate([x, outer_y - wall - eps, back_wall + 2.4])
+            translate([x, outer_y - wall - eps, back_wall + 1.6])
                 cube([vent_w, wall + 2 * eps, vent_h]);
         }
         // Latch pockets on the top long edge.
@@ -282,15 +277,15 @@ module gauge() {
         rounded_box(inner_x + 8, inner_y + 8, 8, 4);
         translate([4, 4, 2.0])
             rounded_box(inner_x, inner_y, 8, max(corner_r - 1.0, 2));
-        // Same camera relief as the cradle, open through the floor, with a
-        // rim so the gauge seats on the back glass.
+        // Same camera relief as the cradle, open through the floor and
+        // the camera-end edge, with side rims so the gauge seats.
         translate([
-            4 + xy_clearance + camera_rim_from_top,
+            -eps,
             4 + camera_rim,
             -eps
         ])
             cube([
-                camera_keepout_from_top + camera_open_margin - camera_rim_from_top,
+                4 + camera_keepout_from_top + camera_open_margin + eps,
                 inner_y - 2 * camera_rim,
                 2.0 + 2 * eps
             ]);
@@ -310,27 +305,22 @@ module phone_dummy() {
     translate([phone_x0, phone_y0, back_wall])
         color("#2a2c30")
             rounded_box(phone_h, phone_w, phone_t, corner_r);
-    // Plateau on the back, protruding toward the windshield (−Z).
-    plateau_inset = 4.9;
-    plateau_h = 38.2;
-    translate([
-        phone_x0 + plateau_inset,
-        phone_y0 + plateau_inset,
-        back_wall - camera_plateau
-    ])
-        color("#111214")
-            rounded_box(plateau_h, phone_w - 2 * plateau_inset, camera_plateau + eps, 11.8);
 
     module place_rear(from_top, from_left) {
         translate([land_x(from_top), land_y(from_left), back_wall - camera_stack])
             children();
     }
-    place_rear(cam_uw_top, cam_uw_left) lens_stack(lens_d, camera_glass);
+    // Raised camera ring around the 14.97 mm window.
+    place_rear(cam_main_top, cam_main_left)
+        color("#3a3d42")
+            cylinder(h = camera_glass, d = camera_keepout_d);
     place_rear(cam_main_top, cam_main_left) lens_stack(lens_d, camera_glass);
-    place_rear(cam_tele_top, cam_tele_left) lens_stack(lens_d, camera_glass);
-    place_rear(flash_top, flash_left) color("#d8d2c4") cylinder(h = camera_glass * 0.55, d = flash_d);
-    place_rear(mic_top, mic_left) color("#111111") cylinder(h = 0.4, d = 1.15);
-    place_rear(lidar_top, lidar_left) color("#1c2428") cylinder(h = camera_glass * 0.45, d = flash_d);
+    place_rear(flash_top, flash_left)
+        color("#d8d2c4")
+            cylinder(h = 0.35, d = flash_d);
+    place_rear(mic_top, mic_left)
+        color("#111111")
+            cylinder(h = 0.25, d = mic_d);
 }
 
 module cable_dummy() {
