@@ -19,6 +19,7 @@ archive-key
 archive-key.txt
 server/local/
 server/config.toml
+analysis/local/
 *.sqlite
 
 # Python

@@ -2,7 +2,7 @@
 
 The analysis suite reads a Skycar trip after the owner decrypts it, or decrypts sealed objects locally with the archive key. It runs on the owner's machine or home server. It does not upload footage, and it does not write results to Apple Photos or Google Photos.
 
-The iOS app and the home-server process are not implemented yet. This suite consumes the layouts those pieces are specified to write. See [data-model.md](data-model.md), [storage.md](storage.md), [security.md](security.md), and [home-server.md](home-server.md).
+The suite consumes the phone layout and the home-server layout the ingest server writes. See [data-model.md](data-model.md), [storage.md](storage.md), [security.md](security.md), and [home-server.md](home-server.md).
 
 ## What it reads
 
@@ -126,3 +126,30 @@ The output folder contains decrypted facts about where the owner drove, and thum
 ## Home server
 
 Analysis is a local read of the archive. It does not add a public ingest port, and it does not relax TLS, device authentication, or client sealing. The home server can keep storing ciphertext. Decryption for review happens only where the owner supplies the archive key.
+
+### Start and manage
+
+```bash
+python3 -m pip install -r analysis/requirements.txt
+PYTHONPATH=analysis python3 -m skycar_analysis home init --dir analysis/local
+```
+
+`init` writes `analysis/local/config.toml`. That directory is gitignored. Put the archive key in the file named by `archive_key`. Point `storage_key` at the ingest server's local storage key. Point `storage_root` at the ingest storage root. Do not commit those files.
+
+Start the watcher:
+
+```bash
+PYTHONPATH=analysis python3 -m skycar_analysis home start --config analysis/local/config.toml
+```
+
+The watcher checks the storage root, waits until a trip's manifest objects are on disk, analyzes the trip, and serves the review pages on `127.0.0.1` only. A GPU is used when this process can see one. Otherwise it uses the CPU.
+
+```bash
+PYTHONPATH=analysis python3 -m skycar_analysis home status --config analysis/local/config.toml
+PYTHONPATH=analysis python3 -m skycar_analysis home rerun TRIP_ID --config analysis/local/config.toml
+PYTHONPATH=analysis python3 -m skycar_analysis home open --config analysis/local/config.toml
+```
+
+`status` shows whether the watcher is running, which device it will use, and each trip's state. `rerun` analyzes one trip again. `open` prints the private `index.html` path.
+
+An example systemd unit is [`analysis/skycar-analysis.service.example`](../analysis/skycar-analysis.service.example). Copy it on the server and edit the paths there. The committed example uses `/opt/skycar`, which is a placeholder.
