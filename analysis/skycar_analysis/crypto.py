@@ -100,8 +100,13 @@ def _open_at_rest(storage_key: bytes, blob: bytes) -> bytes:
 
 
 def _normalize_key(raw: bytes, label: str) -> bytes:
+    # The home server writes exactly 32 raw bytes. Those bytes can include
+    # values that look like ASCII whitespace, so a file of that length is
+    # the key itself and must not be stripped.
+    if len(raw) == 32:
+        return bytes(raw)
     text = raw.strip()
-    if len(text) == 32 and not _looks_hex(text):
+    if len(text) == 32:
         return bytes(text)
     try:
         decoded = bytes.fromhex(text.decode("ascii"))
@@ -110,13 +115,3 @@ def _normalize_key(raw: bytes, label: str) -> bytes:
     if len(decoded) != 32:
         raise SealError(f"{label} must be 32 bytes")
     return decoded
-
-
-def _looks_hex(raw: bytes) -> bool:
-    if len(raw) != 64:
-        return False
-    try:
-        bytes.fromhex(raw.decode("ascii"))
-    except (UnicodeDecodeError, ValueError):
-        return False
-    return True

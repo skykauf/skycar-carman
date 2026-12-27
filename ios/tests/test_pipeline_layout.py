@@ -314,7 +314,9 @@ class PipelineLayoutTests(unittest.TestCase):
             server_root = root / "server"
             server_root.mkdir()
             storage_key = server_root / "storage.key"
-            write_secret_file(storage_key, generate_storage_key())
+            # Server key files are 32 raw bytes. Include edge bytes that a
+            # text strip would drop, so the watcher must read the file as written.
+            write_secret_file(storage_key, b"\n" + generate_storage_key()[1:31] + b" ")
             cfg = Config(
                 storage_root=server_root / "data",
                 storage_key=storage_key,
