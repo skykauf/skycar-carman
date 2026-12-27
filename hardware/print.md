@@ -1,6 +1,6 @@
 # Print list
 
-Print from [`openscad/skycar_mount.scad`](openscad/skycar_mount.scad). Meshes are in [`stl/`](stl/). Assembly is in [`docs/assembly.md`](../docs/assembly.md).
+Print from [`openscad/skycar_mount.scad`](openscad/skycar_mount.scad). Meshes are in [`stl/`](stl/). Those files fit a bare iPhone 16e. The iPhone 18 Pro option is in [`options/iphone-18-pro/`](options/iphone-18-pro/). Assembly is in [`docs/assembly.md`](../docs/assembly.md).
 
 | File | Qty | Notes |
 | --- | --- | --- |

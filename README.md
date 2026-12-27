@@ -2,7 +2,7 @@
 
 Personal dashcam and trip tracker. The phone docks in the car, records the road while CarPlay handles navigation, and uploads sealed footage and tracks to a home server, a cloud destination, or both when a trusted path is available.
 
-![Skycar dash dock from the windshield side, with the iPhone camera corner open and a USB-C cable](hardware/mount.png)
+![Skycar dash dock from the windshield side, holding a bare iPhone 16e with the camera corner open and a USB-C cable](hardware/mount.png)
 
 This repository is public. It holds the product design, the iOS app, the home ingest server, printable dock files, the ingest API contract, and a local driving-analysis suite. Secrets, keys, tokens, credentials, and real server addresses do not belong here.
 
@@ -42,7 +42,7 @@ Run the ingest tests with `cd server && PYTHONPATH=. python3 -m unittest tests.t
 
 ## Print the dock
 
-Default phone class is a bare iPhone 18 Pro. Adapt the variables in the OpenSCAD file for another phone.
+Default phone class is a bare iPhone 16e. The iPhone 18 Pro dock is an option in [`hardware/options/iphone-18-pro/`](hardware/options/iphone-18-pro/), with its own CAD and print files. Adapt the variables in the OpenSCAD file for another phone.
 
 ```bash
 openscad -D 'part="gauge"'   -o gauge.stl   hardware/openscad/skycar_mount.scad
