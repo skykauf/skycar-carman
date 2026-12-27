@@ -66,6 +66,15 @@ PYTHONPATH=analysis python3 -m skycar_analysis analyze /tmp/skycar-fixture -o /t
 
 Open `/tmp/skycar-analysis/index.html` to review the result. Details are in [docs/analysis.md](docs/analysis.md).
 
+On the home server, after trips start landing in private storage:
+
+```bash
+PYTHONPATH=analysis python3 -m skycar_analysis home init --dir analysis/local
+PYTHONPATH=analysis python3 -m skycar_analysis home start --config analysis/local/config.toml
+```
+
+`analysis/local/` is gitignored. Put the archive key there. The watcher serves the review on localhost only.
+
 ## Home server contract
 
 [`server/openapi.yaml`](server/openapi.yaml)

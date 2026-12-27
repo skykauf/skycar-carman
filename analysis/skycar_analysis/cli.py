@@ -10,8 +10,9 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from .analyze import analyze_trip
-from .crypto import load_archive_key, load_storage_key
+from .crypto import SealError, load_archive_key, load_storage_key
 from .device import select_device
+from .home import analyze_ready, init_local, load_home_config, open_review, start, status
 from .ingest import discover_trips, load_trip
 from .report import write_index, write_trip
 from .synth import write_synthetic_trip
@@ -48,6 +49,22 @@ def main(argv: list[str] | None = None) -> int:
     device = sub.add_parser("device", help="Show whether a GPU is visible")
     device.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda", "mps"])
 
+    home = sub.add_parser("home", help="Watch home-server trip storage and manage analysis")
+    home_sub = home.add_subparsers(dest="home_command", required=True)
+    home_init = home_sub.add_parser("init", help="Write a local analysis config")
+    home_init.add_argument("--dir", type=Path, default=Path("analysis/local"))
+    for name, help_text in (
+        ("start", "Watch storage and serve the private review on localhost"),
+        ("once", "Analyze ready trips once"),
+        ("status", "Show watcher and trip status"),
+        ("open", "Print the private review file"),
+    ):
+        cmd = home_sub.add_parser(name, help=help_text)
+        cmd.add_argument("--config", type=Path, default=Path("analysis/local/config.toml"))
+    rerun = home_sub.add_parser("rerun", help="Analyze one trip again")
+    rerun.add_argument("trip_id")
+    rerun.add_argument("--config", type=Path, default=Path("analysis/local/config.toml"))
+
     args = parser.parse_args(argv)
     if args.command == "analyze":
         return _analyze(args)
@@ -61,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
         chosen = select_device(args.device)
         print(json.dumps({"name": chosen.name, "backend": chosen.backend, "detail": chosen.detail}))
         return 0
+    if args.command == "home":
+        return _home(args)
     return 2
 
 
@@ -142,6 +161,42 @@ def _serve(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("stopped")
     return 0
+
+
+def _home(args: argparse.Namespace) -> int:
+    if args.home_command == "init":
+        path = init_local(args.dir)
+        print(path)
+        print("place the archive key in the archive_key file named by that config")
+        return 0
+    try:
+        cfg = load_home_config(args.config)
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    try:
+        if args.home_command == "start":
+            return start(cfg)
+        if args.home_command == "once":
+            print(json.dumps(analyze_ready(cfg), indent=2))
+            return 0
+        if args.home_command == "rerun":
+            print(json.dumps(analyze_ready(cfg, only=args.trip_id, force=True), indent=2))
+            return 0
+    except SealError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    if args.home_command == "status":
+        print(json.dumps(status(cfg), indent=2))
+        return 0
+    if args.home_command == "open":
+        try:
+            print(open_review(cfg))
+        except FileNotFoundError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        return 0
+    return 2
 
 
 def _fixture(args: argparse.Namespace) -> int:

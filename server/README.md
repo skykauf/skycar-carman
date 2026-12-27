@@ -14,3 +14,5 @@ PYTHONPATH=. python3 -m unittest tests.test_ingest
 Copy [`config.example.toml`](config.example.toml) only as a template. Real listen addresses, certificates, keys, pairing codes, and cloud credentials stay in `server/local/` or the environment. That directory is gitignored.
 
 Admin actions: `revoke`, `retention`, and `status`. Optional replication is `folder` or `s3`, configured locally. S3 keys are read from the environment names in the local config, never from this repository.
+
+Driving analysis can watch this storage root after trips land. See [docs/analysis.md](../docs/analysis.md). The analysis config and keys stay in gitignored local files.

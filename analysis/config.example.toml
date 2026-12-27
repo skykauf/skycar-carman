@@ -1,0 +1,21 @@
+# Copy to a gitignored path, for example analysis/local/config.toml.
+# Never commit this file after filling in real paths or keys.
+
+# Storage root the ingest server already writes. Placeholder only.
+storage_root = "server/local/data"
+
+# Private analysis output. Keep it off git, Photos, and any public share.
+output_dir = "analysis/local/out"
+
+# Local key files. The archive key is the owner's key, not the server storage key.
+archive_key = "analysis/local/archive.key"
+storage_key = "server/local/storage.key"
+
+# auto uses a GPU when this process can see one, otherwise the CPU.
+device = "auto"
+frames = 6
+poll_seconds = 5
+
+# Review pages stay on this machine.
+review_host = "127.0.0.1"
+review_port = 8765

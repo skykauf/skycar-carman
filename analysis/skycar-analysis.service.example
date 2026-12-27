@@ -1,0 +1,17 @@
+# Example unit. Copy it locally and edit the paths on that machine.
+# Do not commit the edited unit if it contains a real home path.
+
+[Unit]
+Description=Skycar local driving analysis
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/skycar
+Environment=PYTHONPATH=/opt/skycar/analysis
+ExecStart=/usr/bin/python3 -m skycar_analysis home start --config /opt/skycar/analysis/local/config.toml
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
