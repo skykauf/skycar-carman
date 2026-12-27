@@ -1,0 +1,20 @@
+# Secrets and local server state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.crt
+pairing-code.txt
+device-token.txt
+recovery-phrase.txt
+archive-key.txt
+credentials.json
+/var/
+data/
+footage/
+
+# Editor and OS
+.DS_Store
+*.swp
