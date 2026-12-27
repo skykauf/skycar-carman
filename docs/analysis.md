@@ -2,7 +2,7 @@
 
 The analysis suite reads a Skycar trip after the owner decrypts it, or decrypts sealed objects locally with the archive key. It runs on the owner's machine or home server. It does not upload footage, and it does not write results to Apple Photos or Google Photos.
 
-The suite consumes the phone layout and the home-server layout the ingest server writes. See [data-model.md](data-model.md), [storage.md](storage.md), [security.md](security.md), and [home-server.md](home-server.md).
+The suite consumes the phone layout and the home-server layout the ingest server writes. Field types, units, nullability, commands, and the local review endpoints are in [analysis-api.md](analysis-api.md). See also [data-model.md](data-model.md), [storage.md](storage.md), [security.md](security.md), and [home-server.md](home-server.md).
 
 ## What it reads
 

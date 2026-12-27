@@ -147,3 +147,5 @@ The home server keeps the same trip, clip, event, and chunk fields, plus:
 | `device_public_key` | Bound at pairing |
 
 SQLite is enough for the index. Sealed object bytes stay on the filesystem.
+
+Derived analysis objects, including metrics, samples, events, frame labels, watcher status, and review files, are specified in [analysis-api.md](analysis-api.md).
