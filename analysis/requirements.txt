@@ -1,0 +1,6 @@
+# Runtime dependencies for the analysis suite.
+# numpy and cryptography are enough for ingest, metrics, and the CPU path.
+# A GPU is optional. If the owner installs a CUDA or MPS build of torch,
+# sequence and frame models use that device and otherwise stay on the CPU.
+cryptography>=41
+numpy>=1.24

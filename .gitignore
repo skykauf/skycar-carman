@@ -14,6 +14,15 @@ credentials.json
 /var/
 data/
 footage/
+analysis-out/
+*.sealed
+archive-key
+archive-key.txt
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
 
 # Editor and OS
 .DS_Store
