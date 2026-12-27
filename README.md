@@ -4,6 +4,10 @@ Personal dashcam and trip tracker. The phone docks in the car, records the road 
 
 ![Skycar dash dock from the windshield side, holding a bare iPhone 16e with the camera corner open and a USB-C cable](hardware/mount.png)
 
+![Placement illustration of the same dock on a Corolla sedan dash, left of the center screen, with the windshield and factory camera housing in view](hardware/corolla-mount.png)
+
+The second picture is a placement illustration for a 2022 Corolla sedan. The dock stays on the dash, left of the center screen. Details are in [2022 Corolla fit](docs/corolla-fit.md).
+
 This repository is public. It holds the product design, the iOS app, the home ingest server, printable dock files, the ingest API contract, and a local driving-analysis suite. Secrets, keys, tokens, credentials, and real server addresses do not belong here.
 
 ## Design
@@ -16,6 +20,7 @@ This repository is public. It holds the product design, the iOS app, the home in
 - [Data model](docs/data-model.md) — trips, clips, events, tracks, destinations, receipts
 - [Home server](docs/home-server.md) — ingest, storage, retention, auth, resume, integrity
 - [Hardware](docs/hardware.md) — phone class, retention, cable routing, heat, print guidance
+- [2022 Corolla fit](docs/corolla-fit.md) — dash placement, sightline, and what still needs a check in the car
 - [Dock assembly](docs/assembly.md)
 - [Driving analysis](docs/analysis.md) — trips, events, and review on the owner's machine
 - [Analysis API](docs/analysis-api.md) — stored and returned analysis fields, commands, and local review endpoints

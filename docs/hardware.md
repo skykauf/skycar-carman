@@ -89,6 +89,10 @@ Keep the default dock on the dash.
 
 A windshield perch is a different mount. This dock stays on the dash.
 
+### 2022 Corolla sedan
+
+On a 2022 Corolla sedan, put the base on the upper dash pad left of the center screen and right of the instrument cluster, behind the defroster outlets and off the passenger side of the dash. Keep the top-center camera housing clear. Aim through the wiper-swept glass, and run the cable to the USB media port on the front of the center console. The fit is not confirmed until the pad, glass clearance, and a parked recording are checked in the car. See [2022 Corolla fit](corolla-fit.md).
+
 ## Retention and easy in / out
 
 Load, while parked:
