@@ -23,7 +23,7 @@ This repository is public. It holds the product design, the iOS app, the home in
 
 ## iOS app
 
-Open [`ios/Skycar.xcodeproj`](ios/Skycar.xcodeproj) on a Mac and run it on a physical iPhone. Skycar records while it is in the foreground. CarPlay stays the car UI. Clips and tracks stay in app-private storage. The app does not request Photo Library access and does not save to Apple Photos or Google Photos.
+Open [`ios/Skycar.xcodeproj`](ios/Skycar.xcodeproj) on a Mac and run it on a physical iPhone. Signing and install steps are in [`ios/README.md`](ios/README.md). Skycar records while it is in the foreground. CarPlay stays the car UI. Clips and tracks stay in app-private storage. The app does not request Photo Library access and does not save to Apple Photos or Google Photos. Linux checks for the iOS tree are `cd ios/tests && python3 -m unittest test_ios_app`. Those checks are not a phone test.
 
 Destination policy is home only, cloud only, or home and cloud. A local clip is deleted only after every required destination returns a matching receipt. See [`ios/README.md`](ios/README.md).
 

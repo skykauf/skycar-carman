@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import UIKit
 
 struct CameraPreview: UIViewRepresentable {
     let session: AVCaptureSession
@@ -39,10 +40,9 @@ struct RecordView: View {
                         Rectangle().fill(.white.opacity(0.35)).frame(height: 1)
                     }
                     .frame(maxHeight: 280)
-                    .onAppear { model.capture.startSession() }
                 Text(model.previewDark ? "Window looks dark or blocked. Check the dock before starting." : "Horizon guide on. Rear camera preview.")
                     .font(.footnote)
-                Text("Free space \(ByteCountFormatter.string(fromByteCount: model.store.freeBytes(), countStyle: .file))")
+                Text("Free space \(ByteCountFormatter.string(fromByteCount: model.store.freeBytes(), countStyle: .file)) · about \(TripRules.estimatedMinutes(freeBytes: model.store.freeBytes(), quality: model.settings.videoQuality)) min")
                 Text(model.uploads.homeReachable ? "Home reachable" : "Home queued only")
                 Text("CarPlay stays on the car screen. Leave Skycar in the foreground while driving.")
                     .font(.footnote)
@@ -60,6 +60,7 @@ struct RecordView: View {
         }
         .padding()
         .navigationTitle("Record")
+        .task { await model.preparePreview() }
     }
 }
 

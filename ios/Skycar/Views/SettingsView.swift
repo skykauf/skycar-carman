@@ -3,6 +3,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject var model: AppModel
     @State private var pairingCode = ""
+    @State private var restorePhrase = ""
     @State private var cloudAccess = ""
     @State private var cloudSecret = ""
     @State private var cloudToken = ""
@@ -27,11 +28,13 @@ struct SettingsView: View {
                     Button(model.settings.paired ? "Pair again" : "Pair this phone") {
                         Task { await model.pair(code: pairingCode) }
                     }
+                    if !model.settings.tlsPin.isEmpty {
+                        Text("TLS pin \(model.settings.tlsPin)")
+                            .font(.system(.footnote, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
                     Button("Unpair") {
-                        model.settings.paired = false
-                        model.settings.tlsPin = ""
-                        KeychainStore.delete(account: ArchiveCrypto.tokenAccount)
-                        model.persistSettings()
+                        model.unpair()
                     }
                 }
                 Section("Cloud") {
@@ -66,6 +69,20 @@ struct SettingsView: View {
                         .font(.footnote)
                     Text("Confirmed uploads are deleted from the phone. That is not a toggle.")
                         .font(.footnote)
+                }
+                Section("Recovery") {
+                    Text("The recovery phrase is shown at setup and is not stored in the trip list.")
+                        .font(.footnote)
+                    TextField("Restore from recovery phrase", text: $restorePhrase, axis: .vertical)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    Button("Restore archive key") {
+                        _ = model.restoreArchive(phrase: restorePhrase)
+                        restorePhrase = ""
+                    }
+                    if !model.statusMessage.isEmpty {
+                        Text(model.statusMessage).font(.footnote)
+                    }
                 }
                 Section("About") {
                     Text("Device \(ArchiveCrypto.deviceId().uuidString)")

@@ -266,9 +266,9 @@ Written by the ingest server from the phone's manifest upload. The watcher uses 
 | `track_chunks` | array of object | Track chunks the trip declared. | none | yes, treated as empty | Phone. |
 | `track_chunks[].id` | string | Chunk id. `chunk_id` is accepted if `id` is absent. | none | yes, and then that entry is ignored | Phone. |
 | `track_chunks[].sha256` | string | Hash of the client-sealed chunk. Not checked by the watcher. | hex | yes | Phone. |
-| `events` | array of object | Event-batch declaration. The current phone upload sends one entry whose `sha256` is the trip id string, which is not a ciphertext hash. The watcher does not read this array. | none | yes | Phone. |
-| `events[].id` | string | Trip id in the current upload. | none | yes | Phone. |
-| `events[].sha256` | string | Placeholder in the current upload. | string | yes | Phone. |
+| `events` | array of object | Event-batch declaration. The phone seals the event batch and sends that object's id and ciphertext hash. The watcher does not read this array. | none | yes | Phone. |
+| `events[].id` | string | Sealed event-batch object id. | none | yes | Phone. |
+| `events[].sha256` | string | SHA-256 of the sealed event batch. | hex | yes | Phone. |
 | `manifest` | object | Optional nested manifest receipt used by the server's own confirmation check. The watcher does not read it. | none | yes | Server confirmation path, if present. |
 
 A trip is ready when every listed clip id has `clips/{id}.sealed` and every listed chunk id has `tracks/{id}.sealed`. If any are missing, the watcher reports `waiting` and names up to four missing ids.

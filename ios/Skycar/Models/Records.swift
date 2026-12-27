@@ -81,9 +81,66 @@ struct TrackChunk: Codable, Identifiable {
     var endedAt: Date
     var pointCount: Int
     var sha256: String
+    var byteSize: Int
+    var localPath: String
     var uploadState: UploadState
+    var deletedAt: Date?
     var receipts: [Receipt]
     var id: UUID { chunkId }
+
+    init(
+        chunkId: UUID,
+        tripId: UUID,
+        seq: Int,
+        startedAt: Date,
+        endedAt: Date,
+        pointCount: Int,
+        sha256: String,
+        byteSize: Int = 0,
+        localPath: String = "",
+        uploadState: UploadState,
+        deletedAt: Date? = nil,
+        receipts: [Receipt]
+    ) {
+        self.chunkId = chunkId
+        self.tripId = tripId
+        self.seq = seq
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.pointCount = pointCount
+        self.sha256 = sha256
+        self.byteSize = byteSize
+        self.localPath = localPath
+        self.uploadState = uploadState
+        self.deletedAt = deletedAt
+        self.receipts = receipts
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        chunkId = try c.decode(UUID.self, forKey: .chunkId)
+        tripId = try c.decode(UUID.self, forKey: .tripId)
+        seq = try c.decode(Int.self, forKey: .seq)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        endedAt = try c.decode(Date.self, forKey: .endedAt)
+        pointCount = try c.decode(Int.self, forKey: .pointCount)
+        sha256 = try c.decode(String.self, forKey: .sha256)
+        byteSize = try c.decodeIfPresent(Int.self, forKey: .byteSize) ?? 0
+        localPath = try c.decodeIfPresent(String.self, forKey: .localPath) ?? ""
+        uploadState = try c.decode(UploadState.self, forKey: .uploadState)
+        deletedAt = try c.decodeIfPresent(Date.self, forKey: .deletedAt)
+        receipts = try c.decodeIfPresent([Receipt].self, forKey: .receipts) ?? []
+    }
+}
+
+struct SealedBatch: Codable, Hashable {
+    var objectId: UUID
+    var sha256: String
+    var byteSize: Int
+    var localPath: String
+    var uploadState: UploadState
+    var deletedAt: Date?
+    var receipts: [Receipt]
 }
 
 struct TripEvent: Codable, Identifiable {
@@ -113,7 +170,71 @@ struct TripRecord: Codable, Identifiable {
     var chunks: [TrackChunk]
     var events: [TripEvent]
     var receipts: [Receipt]
+    var eventBatch: SealedBatch?
+    var manifest: SealedBatch?
     var id: UUID { tripId }
+
+    init(
+        tripId: UUID,
+        deviceId: UUID,
+        startedAt: Date,
+        endedAt: Date?,
+        startReason: String,
+        endReason: String?,
+        distanceM: Double,
+        clipCount: Int,
+        videoGapCount: Int,
+        uploadState: UploadState,
+        locked: Bool,
+        requiredDestinations: [String],
+        clips: [ClipRecord],
+        chunks: [TrackChunk],
+        events: [TripEvent],
+        receipts: [Receipt],
+        eventBatch: SealedBatch? = nil,
+        manifest: SealedBatch? = nil
+    ) {
+        self.tripId = tripId
+        self.deviceId = deviceId
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.startReason = startReason
+        self.endReason = endReason
+        self.distanceM = distanceM
+        self.clipCount = clipCount
+        self.videoGapCount = videoGapCount
+        self.uploadState = uploadState
+        self.locked = locked
+        self.requiredDestinations = requiredDestinations
+        self.clips = clips
+        self.chunks = chunks
+        self.events = events
+        self.receipts = receipts
+        self.eventBatch = eventBatch
+        self.manifest = manifest
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tripId = try c.decode(UUID.self, forKey: .tripId)
+        deviceId = try c.decode(UUID.self, forKey: .deviceId)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        endedAt = try c.decodeIfPresent(Date.self, forKey: .endedAt)
+        startReason = try c.decode(String.self, forKey: .startReason)
+        endReason = try c.decodeIfPresent(String.self, forKey: .endReason)
+        distanceM = try c.decode(Double.self, forKey: .distanceM)
+        clipCount = try c.decode(Int.self, forKey: .clipCount)
+        videoGapCount = try c.decode(Int.self, forKey: .videoGapCount)
+        uploadState = try c.decode(UploadState.self, forKey: .uploadState)
+        locked = try c.decode(Bool.self, forKey: .locked)
+        requiredDestinations = try c.decode([String].self, forKey: .requiredDestinations)
+        clips = try c.decode([ClipRecord].self, forKey: .clips)
+        chunks = try c.decode([TrackChunk].self, forKey: .chunks)
+        events = try c.decode([TripEvent].self, forKey: .events)
+        receipts = try c.decodeIfPresent([Receipt].self, forKey: .receipts) ?? []
+        eventBatch = try c.decodeIfPresent(SealedBatch.self, forKey: .eventBatch)
+        manifest = try c.decodeIfPresent(SealedBatch.self, forKey: .manifest)
+    }
 }
 
 struct UploadJob: Codable, Identifiable {

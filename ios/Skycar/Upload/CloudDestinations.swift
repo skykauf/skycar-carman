@@ -48,9 +48,8 @@ final class S3Destination: CloudDestination {
         request.httpBody = data
         request.allowsCellularAccess = allowCellular
         sign(&request, body: data, access: creds.accessKey, secret: creds.secretKey, sha256: sha256)
-        let config = URLSessionConfiguration.ephemeral
-        config.allowsCellularAccess = allowCellular
-        let (_, response) = try await URLSession(configuration: config).data(for: request)
+        request.httpBody = nil
+        let (_, response) = try await BackgroundTransfer.shared.upload(request: request, from: file)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw URLError(.badServerResponse) }
         let local = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
@@ -146,9 +145,8 @@ final class DriveDestination: CloudDestination {
            let creds = try? JSONDecoder().decode(CloudCredentials.self, from: raw) {
             request.setValue("Bearer \(creds.token)", forHTTPHeaderField: "Authorization")
         }
-        let config = URLSessionConfiguration.ephemeral
-        config.allowsCellularAccess = allowCellular
-        let (_, response) = try await URLSession(configuration: config).data(for: request)
+        request.httpBody = nil
+        let (_, response) = try await BackgroundTransfer.shared.upload(request: request, from: file)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(code) else { throw URLError(.badServerResponse) }
         return Receipt(

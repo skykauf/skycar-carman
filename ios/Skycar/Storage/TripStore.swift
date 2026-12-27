@@ -24,11 +24,14 @@ final class TripStore {
     var settingsURL: URL { root.appendingPathComponent("settings.json") }
     var queueURL: URL { root.appendingPathComponent("queue.json") }
     var tripsIndexURL: URL { root.appendingPathComponent("trips.json") }
+    var inProgressURL: URL { root.appendingPathComponent("in-progress.json") }
+    var testClipURL: URL { root.appendingPathComponent("test-clip.sealed") }
 
     func tripDir(_ tripId: UUID) -> URL {
         let dir = root.appendingPathComponent("trips/\(tripId.uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir.appendingPathComponent("clips"), withIntermediateDirectories: true)
         try? FileManager.default.createDirectory(at: dir.appendingPathComponent("tracks"), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: dir.appendingPathComponent("events"), withIntermediateDirectories: true)
         excludeFromBackup(dir)
         return dir
     }
@@ -45,6 +48,18 @@ final class TripStore {
         tripDir(tripId).appendingPathComponent("tracks/\(chunkId.uuidString).sealed")
     }
 
+    func sealedEventsURL(tripId: UUID, objectId: UUID) -> URL {
+        tripDir(tripId).appendingPathComponent("events/\(objectId.uuidString).sealed")
+    }
+
+    func sealedManifestURL(tripId: UUID, objectId: UUID) -> URL {
+        tripDir(tripId).appendingPathComponent("\(objectId.uuidString).manifest.sealed")
+    }
+
+    func testCaptureURL() -> URL {
+        root.appendingPathComponent("test-clip.capture")
+    }
+
     func loadSettings() -> SettingsRecord {
         guard let data = try? Data(contentsOf: settingsURL),
               let settings = try? decoder.decode(SettingsRecord.self, from: data) else {
@@ -58,6 +73,32 @@ final class TripStore {
             try? data.write(to: settingsURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             excludeFromBackup(settingsURL)
         }
+    }
+
+    func saveInProgress(_ trip: TripRecord) {
+        if let data = try? encoder.encode(trip) {
+            try? data.write(to: inProgressURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            excludeFromBackup(inProgressURL)
+        }
+        let url = tripDir(trip.tripId).appendingPathComponent("trip.json")
+        if let data = try? encoder.encode(trip) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+    }
+
+    func loadInProgress() -> TripRecord? {
+        guard let data = try? Data(contentsOf: inProgressURL) else { return nil }
+        return try? decoder.decode(TripRecord.self, from: data)
+    }
+
+    func clearInProgress() {
+        try? FileManager.default.removeItem(at: inProgressURL)
+    }
+
+    func leftoverCaptures(tripId: UUID) -> [URL] {
+        let dir = tripDir(tripId).appendingPathComponent("clips")
+        let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return items.filter { $0.pathExtension == "capture" }
     }
 
     func loadTrips() -> [TripRecord] {
@@ -107,6 +148,16 @@ final class TripStore {
         let capture = captureURL(tripId: trip.tripId, clipId: clip.clipId)
         try? FileManager.default.removeItem(at: sealed)
         try? FileManager.default.removeItem(at: capture)
+    }
+
+    func deleteLocalChunk(tripId: UUID, chunkId: UUID) {
+        try? FileManager.default.removeItem(at: sealedChunkURL(tripId: tripId, chunkId: chunkId))
+    }
+
+    func deleteLocalBatch(_ batch: SealedBatch) {
+        if !batch.localPath.isEmpty {
+            try? FileManager.default.removeItem(at: URL(fileURLWithPath: batch.localPath))
+        }
     }
 
     func freeBytes() -> Int64 {
