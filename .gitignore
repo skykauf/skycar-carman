@@ -1,0 +1,15 @@
+# Secrets and local server state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+pairing-code.txt
+device-token.txt
+/var/
+data/
+footage/
+
+# Editor and OS
+.DS_Store
+*.swp
