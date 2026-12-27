@@ -14,7 +14,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install check dependencies
-        run: python3 -m pip install cryptography numpy
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python3 -m pip install cryptography numpy
       - name: Run iOS Linux checks
         working-directory: ios/tests
         run: python3 -m unittest test_ios_app test_pipeline_layout
