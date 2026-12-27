@@ -84,7 +84,8 @@ If the camera stops and location continues, the trip record marks a video gap. T
 - `waitsForConnectivity` should be true so a transfer waits for a path.
 - Discretionary transfers are appropriate for home sync; they may wait for power and Wi-Fi.
 - VPN and Tailscale addresses are not "local network" in Apple's sense. They still need ordinary network access, and they still follow the cellular policy the app sets.
-- ATS applies. Prefer HTTPS. If the first home server is plain HTTP on the LAN, that exception must be narrow and documented, not a global ATS disable.
+- ATS applies. Home-server upload uses TLS 1.3. There is no HTTP fallback and no arbitrary-loads exception.
+- The app does not request Photo Library access. Capture stays in the app container, so clips do not appear in Apple Photos. The same capture path is never written to a Google Photos collection.
 
 ## Recommended product shape
 

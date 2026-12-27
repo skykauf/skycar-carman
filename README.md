@@ -1,15 +1,17 @@
 # Skycar
 
-Personal dashcam and trip tracker. The phone docks in the car, records the road while CarPlay handles navigation, and uploads footage and tracks to a home server when a trusted path is available.
+Personal dashcam and trip tracker. The phone docks in the car, records the road while CarPlay handles navigation, and uploads sealed footage and tracks to a home server, a cloud destination, or both when a trusted path is available.
 
-This repository currently holds the product design, printable dock files, and the home-server API contract. The iOS app is not implemented yet.
+This repository is public. It holds the product design, printable dock files, and the ingest API contract. The iOS app is not implemented yet. Secrets, keys, tokens, credentials, and real server addresses do not belong here.
 
 ## Design
 
 - [System architecture](docs/architecture.md) — phone, dock, CarPlay, capture, tracks, upload, and offline behavior
 - [iOS and CarPlay constraints](docs/ios-constraints.md) — what a third-party app can do, and the recommended product shape
+- [Security model](docs/security.md) — TLS, device auth, encryption, replay protection, private-path upload
+- [Storage and deletion](docs/storage.md) — home and cloud destinations, credentials, delete after confirm, no Photos library
 - [App screens and flows](docs/app.md)
-- [Data model](docs/data-model.md) — trips, clips, events, tracks, upload jobs
+- [Data model](docs/data-model.md) — trips, clips, events, tracks, destinations, receipts
 - [Home server](docs/home-server.md) — ingest, storage, retention, auth, resume, integrity
 - [Hardware](docs/hardware.md) — phone class, retention, cable routing, heat, print guidance
 - [Dock assembly](docs/assembly.md)
@@ -32,4 +34,4 @@ Prebuilt meshes are in [`hardware/stl/`](hardware/stl/). Print the gauge first.
 
 [`server/openapi.yaml`](server/openapi.yaml)
 
-Do not commit tokens, pairing codes, certificates, or a real server address.
+Do not commit tokens, pairing codes, certificates, keys, cloud credentials, or a real server address.
