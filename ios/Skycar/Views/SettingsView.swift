@@ -1,0 +1,79 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @EnvironmentObject var model: AppModel
+    @State private var pairingCode = ""
+    @State private var cloudAccess = ""
+    @State private var cloudSecret = ""
+    @State private var cloudToken = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Destinations") {
+                    Picker("Policy", selection: $model.settings.destinationPolicy) {
+                        Text("Home only").tag(DestinationPolicy.home)
+                        Text("Cloud only").tag(DestinationPolicy.cloud)
+                        Text("Home and cloud").tag(DestinationPolicy.homeAndCloud)
+                    }
+                    TextField("Home server URL", text: $model.settings.homeServerURL)
+                        .textInputAutocapitalization(.never)
+                    Text("Placeholder example: https://skycar.home.arpa")
+                        .font(.footnote)
+                    Toggle("Overlay path", isOn: $model.settings.overlayEnabled)
+                    TextField("Overlay endpoint", text: $model.settings.overlayURL)
+                        .textInputAutocapitalization(.never)
+                    TextField("Pairing code", text: $pairingCode)
+                    Button(model.settings.paired ? "Pair again" : "Pair this phone") {
+                        Task { await model.pair(code: pairingCode) }
+                    }
+                    Button("Unpair") {
+                        model.settings.paired = false
+                        model.settings.tlsPin = ""
+                        KeychainStore.delete(account: ArchiveCrypto.tokenAccount)
+                        model.persistSettings()
+                    }
+                }
+                Section("Cloud") {
+                    Picker("Kind", selection: $model.settings.cloudKind) {
+                        Text("S3-compatible").tag("s3")
+                        Text("Drive folder").tag("drive")
+                    }
+                    TextField("Endpoint", text: $model.settings.cloudEndpoint)
+                        .textInputAutocapitalization(.never)
+                    TextField("Bucket or folder", text: $model.settings.cloudFolder)
+                    Toggle("Home server replicates to cloud", isOn: $model.settings.cloudReplicationByHome)
+                    SecureField("Access key", text: $cloudAccess)
+                    SecureField("Secret key", text: $cloudSecret)
+                    SecureField("Drive token", text: $cloudToken)
+                    Button("Save cloud credentials in Keychain") {
+                        let creds = CloudCredentials(accessKey: cloudAccess, secretKey: cloudSecret, token: cloudToken)
+                        if let data = try? JSONEncoder().encode(creds) {
+                            try? KeychainStore.set(data, account: ArchiveCrypto.cloudAccount)
+                        }
+                    }
+                    Text("Apple Photos and Google Photos are not destinations.")
+                        .font(.footnote)
+                }
+                Section("Capture") {
+                    Picker("Quality", selection: $model.settings.videoQuality) {
+                        Text("1080p HEVC").tag("1080p")
+                        Text("4K").tag("4k")
+                    }
+                    Stepper("Segment \(model.settings.segmentSeconds) s", value: $model.settings.segmentSeconds, in: 15...180, step: 15)
+                    Toggle("Cabin audio", isOn: $model.settings.cabinAudio)
+                    Text("Cabin audio stays off while CarPlay is connected, even if this is on.")
+                        .font(.footnote)
+                    Text("Confirmed uploads are deleted from the phone. That is not a toggle.")
+                        .font(.footnote)
+                }
+                Section("About") {
+                    Text("Device \(ArchiveCrypto.deviceId().uuidString)")
+                    Text("Version 0.1.0")
+                    Button("Save settings") { model.persistSettings() }
+                }
+            }
+            .navigationTitle("Settings")
+        }
+    }
+}

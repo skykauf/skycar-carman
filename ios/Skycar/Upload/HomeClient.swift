@@ -1,0 +1,236 @@
+import CryptoKit
+import Foundation
+
+final class HomeClient: NSObject, URLSessionDelegate {
+    var baseURL: URL
+    var pinSHA256: String
+    var allowCellular: Bool
+    private let signer = DeviceSigner()
+    private lazy var session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.waitsForConnectivity = true
+        config.allowsCellularAccess = allowCellular
+        config.tlsMinimumSupportedProtocolVersion = .TLSv13
+        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }()
+
+    init(baseURL: URL, pinSHA256: String, allowCellular: Bool) {
+        self.baseURL = baseURL
+        self.pinSHA256 = pinSHA256
+        self.allowCellular = allowCellular
+    }
+
+    func health() async -> Bool {
+        var request = URLRequest(url: baseURL.appendingPathComponent("v1/health"))
+        request.httpMethod = "GET"
+        do {
+            let (_, response) = try await session.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            return false
+        }
+    }
+
+    func pair(code: String, displayName: String) async throws {
+        let body: [String: Any] = [
+            "device_id": ArchiveCrypto.deviceId().uuidString.lowercased(),
+            "pairing_code": code,
+            "device_public_key": try signer.publicKeyPayload(),
+            "display_name": displayName
+        ]
+        _ = try await send(method: "POST", path: "/v1/pair", json: body, token: nil, signed: false)
+    }
+
+    func sessionToken() async throws -> String {
+        let device = ArchiveCrypto.deviceId().uuidString.lowercased()
+        let challengeResp = try await send(method: "POST", path: "/v1/session", json: ["device_id": device], token: nil, signed: false)
+        guard let challenge = challengeResp["challenge"] as? String else { throw URLError(.cannotParseResponse) }
+        let message = Data("SESSION\n\(device)\n\(challenge)".utf8)
+        let tokenResp = try await send(
+            method: "POST",
+            path: "/v1/session",
+            json: [
+                "device_id": device,
+                "challenge": challenge,
+                "signature": try signer.sign(message)
+            ],
+            token: nil,
+            signed: false
+        )
+        guard let token = tokenResp["access_token"] as? String else { throw URLError(.userAuthenticationRequired) }
+        try KeychainStore.set(Data(token.utf8), account: ArchiveCrypto.tokenAccount)
+        return token
+    }
+
+    func currentToken() async throws -> String {
+        if let data = KeychainStore.get(account: ArchiveCrypto.tokenAccount) {
+            return String(decoding: data, as: UTF8.self)
+        }
+        return try await sessionToken()
+    }
+
+    func putTrip(_ trip: TripRecord) async throws {
+        let token = try await currentToken()
+        let payload: [String: Any] = [
+            "trip_id": trip.tripId.uuidString.lowercased(),
+            "device_id": trip.deviceId.uuidString.lowercased(),
+            "started_at": ISO8601DateFormatter().string(from: trip.startedAt),
+            "ended_at": trip.endedAt.map { ISO8601DateFormatter().string(from: $0) } as Any,
+            "upload_state": trip.uploadState.rawValue
+        ]
+        _ = try await send(method: "PUT", path: "/v1/trips/\(trip.tripId.uuidString.lowercased())", json: payload, token: token, signed: true)
+    }
+
+    func putManifest(trip: TripRecord) async throws {
+        let token = try await currentToken()
+        let payload: [String: Any] = [
+            "clips": trip.clips.map { ["id": $0.clipId.uuidString.lowercased(), "sha256": $0.sha256, "locked": $0.locked] },
+            "track_chunks": trip.chunks.map { ["id": $0.chunkId.uuidString.lowercased(), "sha256": $0.sha256] },
+            "events": trip.events.isEmpty ? [] : [["id": trip.tripId.uuidString.lowercased(), "sha256": trip.tripId.uuidString]]
+        ]
+        _ = try await send(method: "PUT", path: "/v1/trips/\(trip.tripId.uuidString.lowercased())/manifest", json: payload, token: token, signed: true)
+    }
+
+    func putEvents(trip: TripRecord) async throws {
+        let token = try await currentToken()
+        let events = trip.events.map { event -> [String: Any] in
+            [
+                "event_id": event.eventId.uuidString.lowercased(),
+                "trip_id": event.tripId.uuidString.lowercased(),
+                "kind": event.kind,
+                "detail": event.detail,
+                "at": ISO8601DateFormatter().string(from: event.at)
+            ]
+        }
+        _ = try await send(method: "PUT", path: "/v1/trips/\(trip.tripId.uuidString.lowercased())/events", json: ["events": events], token: token, signed: true)
+    }
+
+    func upload(objectKind: ObjectKind, objectId: UUID, tripId: UUID, sha256: String, file: URL, offset: Int) async throws -> (Receipt?, Int) {
+        let token = try await currentToken()
+        let size = (try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.intValue ?? 0
+        let begin = try await send(
+            method: "POST",
+            path: "/v1/uploads",
+            json: [
+                "object_kind": objectKind.rawValue,
+                "object_id": objectId.uuidString.lowercased(),
+                "trip_id": tripId.uuidString.lowercased(),
+                "sha256": sha256,
+                "byte_size": size
+            ],
+            token: token,
+            signed: true
+        )
+        if let stored = begin["stored"] as? Bool, stored, let receiptJSON = begin["receipt"] as? [String: Any] {
+            return (parseReceipt(receiptJSON), size)
+        }
+        guard let uploadId = begin["upload_id"] as? String else { throw URLError(.cannotParseResponse) }
+        var cursor = (begin["offset"] as? Int) ?? offset
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        try handle.seek(toOffset: UInt64(cursor))
+        while cursor < size {
+            let chunk = try handle.read(upToCount: 256 * 1024) ?? Data()
+            if chunk.isEmpty { break }
+            try await patch(uploadId: uploadId, offset: cursor, body: chunk, token: token)
+            cursor += chunk.count
+        }
+        let complete = try await send(method: "POST", path: "/v1/uploads/\(uploadId)/complete", json: [:], token: token, signed: true)
+        return (parseReceipt(complete), cursor)
+    }
+
+    func tripDetail(_ tripId: UUID) async throws -> [String: Any] {
+        let token = try await currentToken()
+        return try await send(method: "GET", path: "/v1/trips/\(tripId.uuidString.lowercased())", json: nil, token: token, signed: true)
+    }
+
+    private func patch(uploadId: String, offset: Int, body: Data, token: String) async throws {
+        let path = "/v1/uploads/\(uploadId)"
+        var request = URLRequest(url: URL(string: path, relativeTo: baseURL)!)
+        request.httpMethod = "PATCH"
+        request.httpBody = body
+        request.setValue(String(offset), forHTTPHeaderField: "Upload-Offset")
+        request.setValue("application/offset+octet-stream", forHTTPHeaderField: "Content-Type")
+        try sign(&request, token: token, path: path, body: body)
+        let (_, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 { _ = try await sessionToken(); return try await patch(uploadId: uploadId, offset: offset, body: body, token: try await currentToken()) }
+        guard code == 204 else { throw URLError(.badServerResponse) }
+    }
+
+    private func send(method: String, path: String, json: [String: Any]?, token: String?, signed: Bool) async throws -> [String: Any] {
+        var request = URLRequest(url: URL(string: path, relativeTo: baseURL)!)
+        request.httpMethod = method
+        var body = Data()
+        if let json {
+            body = try JSONSerialization.data(withJSONObject: json)
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        if signed, let token { try sign(&request, token: token, path: path, body: body) }
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401, signed {
+            let fresh = try await sessionToken()
+            return try await send(method: method, path: path, json: json, token: fresh, signed: true)
+        }
+        guard (200..<300).contains(code) else { throw URLError(.badServerResponse) }
+        if data.isEmpty { return [:] }
+        return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+    }
+
+    private func sign(_ request: inout URLRequest, token: String, path: String, body: Data) throws {
+        let timestamp = String(Int(Date().timeIntervalSince1970))
+        let nonce = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let digest = SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
+        let message = Data("\(request.httpMethod ?? "GET")\n\(path)\n\(timestamp)\n\(nonce)\n\(digest)".utf8)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue(timestamp, forHTTPHeaderField: "X-Skycar-Timestamp")
+        request.setValue(nonce, forHTTPHeaderField: "X-Skycar-Nonce")
+        request.setValue(try signer.sign(message), forHTTPHeaderField: "X-Skycar-Signature")
+    }
+
+    private func parseReceipt(_ json: [String: Any]) -> Receipt? {
+        guard let objectId = json["object_id"] as? String,
+              let sha = json["sha256"] as? String,
+              let stored = json["stored_at"] as? String,
+              let uuid = UUID(uuidString: objectId) else { return nil }
+        return Receipt(
+            receiptId: UUID(uuidString: json["receipt_id"] as? String ?? "") ?? UUID(),
+            destinationId: json["destination_id"] as? String ?? "home",
+            objectKind: json["object_kind"] as? String ?? "clip",
+            objectId: uuid,
+            sha256: sha,
+            storedAt: stored
+        )
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge, completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              let trust = challenge.protectionSpace.serverTrust,
+              let key = SecTrustCopyKey(trust),
+              let data = SecKeyCopyExternalRepresentation(key, nil) as Data? else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        if pinSHA256.isEmpty {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+            return
+        }
+        // Pin is SHA-256 of the certificate SPKI when recorded at pairing; fall back to public-key bytes if needed.
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        if hash == pinSHA256 || pinMatchesCertificate(trust) {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+
+    private func pinMatchesCertificate(_ trust: SecTrust) -> Bool {
+        guard let cert = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let first = cert.first else { return false }
+        let der = SecCertificateCopyData(first) as Data
+        // Prefer stored pin computed from SPKI on the server console; accept exact match only.
+        let digest = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+        return digest == pinSHA256
+    }
+}

@@ -2,7 +2,9 @@
 
 Personal dashcam and trip tracker. The phone docks in the car, records the road while CarPlay handles navigation, and uploads sealed footage and tracks to a home server, a cloud destination, or both when a trusted path is available.
 
-This repository is public. It holds the product design, printable dock files, and the ingest API contract. The iOS app is not implemented yet. Secrets, keys, tokens, credentials, and real server addresses do not belong here.
+![Skycar dock holding a bare iPhone in landscape with a USB-C cable](hardware/mount.png)
+
+This repository is public. It holds the product design, the iOS app, the home ingest server, printable dock files, and the ingest API contract. Secrets, keys, tokens, credentials, and real server addresses do not belong here.
 
 ## Design
 
@@ -16,19 +18,39 @@ This repository is public. It holds the product design, printable dock files, an
 - [Hardware](docs/hardware.md) — phone class, retention, cable routing, heat, print guidance
 - [Dock assembly](docs/assembly.md)
 
+## iOS app
+
+Open [`ios/Skycar.xcodeproj`](ios/Skycar.xcodeproj) on a Mac and run it on a physical iPhone. Skycar records while it is in the foreground. CarPlay stays the car UI. Clips and tracks stay in app-private storage. The app does not request Photo Library access and does not save to Apple Photos or Google Photos.
+
+Destination policy is home only, cloud only, or home and cloud. A local clip is deleted only after every required destination returns a matching receipt. See [`ios/README.md`](ios/README.md).
+
+## Home server
+
+```bash
+cd server
+python3 -m skycar init --dir local
+python3 -m skycar --config local/config.toml pair-code
+python3 -m skycar --config local/config.toml serve
+```
+
+`init` writes the TLS identity, storage key, and config under `server/local/`, which is gitignored. The default listen address is `127.0.0.1`. Set a private LAN or overlay address only in that local config. TLS 1.3 is required. Health sends no credentials and no footage.
+
+Run the ingest tests with `cd server && PYTHONPATH=. python3 -m unittest tests.test_ingest`.
+
 ## Print the dock
 
 Default phone class is a bare iPhone 18 Pro. Adapt the variables in the OpenSCAD file for another phone.
 
 ```bash
-openscad -D 'part="gauge"'  -o gauge.stl  hardware/openscad/skycar_mount.scad
-openscad -D 'part="cradle"' -o cradle.stl hardware/openscad/skycar_mount.scad
-openscad -D 'part="latch"'  -o latch.stl  hardware/openscad/skycar_mount.scad
-openscad -D 'part="arm"'    -o arm.stl    hardware/openscad/skycar_mount.scad
-openscad -D 'part="base"'   -o base.stl   hardware/openscad/skycar_mount.scad
+openscad -D 'part="gauge"'   -o gauge.stl   hardware/openscad/skycar_mount.scad
+openscad -D 'part="cradle"'  -o cradle.stl  hardware/openscad/skycar_mount.scad
+openscad -D 'part="latch"'   -o latch.stl   hardware/openscad/skycar_mount.scad
+openscad -D 'part="latches"' -o latches.stl hardware/openscad/skycar_mount.scad
+openscad -D 'part="arm"'     -o arm.stl     hardware/openscad/skycar_mount.scad
+openscad -D 'part="base"'    -o base.stl    hardware/openscad/skycar_mount.scad
 ```
 
-Prebuilt meshes are in [`hardware/stl/`](hardware/stl/). Print the gauge first.
+Prebuilt meshes are in [`hardware/stl/`](hardware/stl/). Print the gauge first. The two-latch plate is [`hardware/stl/skycar-latches.stl`](hardware/stl/skycar-latches.stl).
 
 ## Home server contract
 

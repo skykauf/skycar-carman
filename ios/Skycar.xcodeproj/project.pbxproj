@@ -1,0 +1,207 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		000000000000000000000002 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000001 /* AppModel.swift */; };
+		000000000000000000000004 /* CaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000003 /* CaptureController.swift */; };
+		000000000000000000000006 /* LocationTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000005 /* LocationTracker.swift */; };
+		000000000000000000000008 /* ArchiveCrypto.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000007 /* ArchiveCrypto.swift */; };
+		00000000000000000000000A /* BIP39Words.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000009 /* BIP39Words.swift */; };
+		00000000000000000000000C /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000B /* KeychainStore.swift */; };
+		00000000000000000000000E /* Records.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000D /* Records.swift */; };
+		000000000000000000000010 /* SkycarApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000000F /* SkycarApp.swift */; };
+		000000000000000000000012 /* TripStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000011 /* TripStore.swift */; };
+		000000000000000000000014 /* CloudDestinations.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000013 /* CloudDestinations.swift */; };
+		000000000000000000000016 /* HomeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000015 /* HomeClient.swift */; };
+		000000000000000000000018 /* UploadEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000017 /* UploadEngine.swift */; };
+		00000000000000000000001A /* RecordView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000019 /* RecordView.swift */; };
+		00000000000000000000001C /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001B /* RootView.swift */; };
+		00000000000000000000001E /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001D /* SettingsView.swift */; };
+		000000000000000000000020 /* TripsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00000000000000000000001F /* TripsView.swift */; };
+		000000000000000000000022 /* UploadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000021 /* UploadsView.swift */; };
+		000000000000000000000024 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 000000000000000000000023 /* PrivacyInfo.xcprivacy */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		000000000000000000000026 /* Skycar.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Skycar.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000001 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		000000000000000000000003 /* CaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Capture/CaptureController.swift; sourceTree = "<group>"; };
+		000000000000000000000005 /* LocationTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Capture/LocationTracker.swift; sourceTree = "<group>"; };
+		000000000000000000000007 /* ArchiveCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Crypto/ArchiveCrypto.swift; sourceTree = "<group>"; };
+		000000000000000000000009 /* BIP39Words.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Crypto/BIP39Words.swift; sourceTree = "<group>"; };
+		00000000000000000000000B /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Crypto/KeychainStore.swift; sourceTree = "<group>"; };
+		00000000000000000000000D /* Records.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/Records.swift; sourceTree = "<group>"; };
+		00000000000000000000000F /* SkycarApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkycarApp.swift; sourceTree = "<group>"; };
+		000000000000000000000011 /* TripStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Storage/TripStore.swift; sourceTree = "<group>"; };
+		000000000000000000000013 /* CloudDestinations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Upload/CloudDestinations.swift; sourceTree = "<group>"; };
+		000000000000000000000015 /* HomeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Upload/HomeClient.swift; sourceTree = "<group>"; };
+		000000000000000000000017 /* UploadEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Upload/UploadEngine.swift; sourceTree = "<group>"; };
+		000000000000000000000019 /* RecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/RecordView.swift; sourceTree = "<group>"; };
+		00000000000000000000001B /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/RootView.swift; sourceTree = "<group>"; };
+		00000000000000000000001D /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/SettingsView.swift; sourceTree = "<group>"; };
+		00000000000000000000001F /* TripsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/TripsView.swift; sourceTree = "<group>"; };
+		000000000000000000000021 /* UploadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Views/UploadsView.swift; sourceTree = "<group>"; };
+		000000000000000000000023 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		000000000000000000000025 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		000000000000000000000027 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		000000000000000000000028 = {isa = PBXGroup; children = (000000000000000000000029 /* Skycar */, 00000000000000000000002A /* Products */); sourceTree = "<group>"; };
+		00000000000000000000002A /* Products */ = {isa = PBXGroup; children = (000000000000000000000026 /* Skycar.app */); name = Products; sourceTree = "<group>"; };
+		000000000000000000000029 /* Skycar */ = {isa = PBXGroup; children = (
+				000000000000000000000001 /* AppModel.swift */,
+				000000000000000000000003 /* CaptureController.swift */,
+				000000000000000000000005 /* LocationTracker.swift */,
+				000000000000000000000007 /* ArchiveCrypto.swift */,
+				000000000000000000000009 /* BIP39Words.swift */,
+				00000000000000000000000B /* KeychainStore.swift */,
+				00000000000000000000000D /* Records.swift */,
+				00000000000000000000000F /* SkycarApp.swift */,
+				000000000000000000000011 /* TripStore.swift */,
+				000000000000000000000013 /* CloudDestinations.swift */,
+				000000000000000000000015 /* HomeClient.swift */,
+				000000000000000000000017 /* UploadEngine.swift */,
+				000000000000000000000019 /* RecordView.swift */,
+				00000000000000000000001B /* RootView.swift */,
+				00000000000000000000001D /* SettingsView.swift */,
+				00000000000000000000001F /* TripsView.swift */,
+				000000000000000000000021 /* UploadsView.swift */,
+				000000000000000000000023 /* PrivacyInfo.xcprivacy */,
+				000000000000000000000025 /* Info.plist */
+			); path = Skycar; sourceTree = "<group>"; };
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		00000000000000000000002B /* Skycar */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00000000000000000000002C /* Build configuration list for PBXNativeTarget "Skycar" */;
+			buildPhases = (
+				00000000000000000000002D /* Sources */,
+				000000000000000000000027 /* Frameworks */,
+				00000000000000000000002E /* Resources */,
+			);
+			buildRules = ();
+			dependencies = ();
+			name = Skycar;
+			productName = Skycar;
+			productReference = 000000000000000000000026 /* Skycar.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		00000000000000000000002F /* Project object */ = {
+			isa = PBXProject;
+			attributes = { LastSwiftUpdateCheck = 1600; LastUpgradeCheck = 1600; };
+			buildConfigurationList = 000000000000000000000030 /* Build configuration list for PBXProject "Skycar" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (en, Base);
+			mainGroup = 000000000000000000000028;
+			productRefGroup = 00000000000000000000002A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (00000000000000000000002B /* Skycar */);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		00000000000000000000002E /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (
+				000000000000000000000024 /* resource */
+			); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		00000000000000000000002D /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
+				000000000000000000000002 /* source */,
+				000000000000000000000004 /* source */,
+				000000000000000000000006 /* source */,
+				000000000000000000000008 /* source */,
+				00000000000000000000000A /* source */,
+				00000000000000000000000C /* source */,
+				00000000000000000000000E /* source */,
+				000000000000000000000010 /* source */,
+				000000000000000000000012 /* source */,
+				000000000000000000000014 /* source */,
+				000000000000000000000016 /* source */,
+				000000000000000000000018 /* source */,
+				00000000000000000000001A /* source */,
+				00000000000000000000001C /* source */,
+				00000000000000000000001E /* source */,
+				000000000000000000000020 /* source */,
+				000000000000000000000022 /* source */
+			); runOnlyForDeploymentPostprocessing = 0; };
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		000000000000000000000031 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			}; name = Debug; };
+		000000000000000000000032 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_NO_COMMON_BLOCKS = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+			}; name = Release; };
+		000000000000000000000033 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Skycar/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.skycar.Skycar;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			}; name = Debug; };
+		000000000000000000000034 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Skycar/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = app.skycar.Skycar;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+			}; name = Release; };
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		000000000000000000000030 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000031 /* Debug */, 000000000000000000000032 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		00000000000000000000002C = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000033 /* Debug */, 000000000000000000000034 /* Release */); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+/* End XCConfigurationList section */
+	};
+	rootObject = 00000000000000000000002F /* Project object */;
+}

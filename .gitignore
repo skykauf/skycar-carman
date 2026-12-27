@@ -14,6 +14,18 @@ credentials.json
 /var/
 data/
 footage/
+server/local/
+server/config.toml
+*.sqlite
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Xcode
+xcuserdata/
+*.xcuserstate
+DerivedData/
+ios/**/xcuserdata/
 
 # Editor and OS
 .DS_Store
