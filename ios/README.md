@@ -28,5 +28,7 @@ Recording does not need the home server. Upload stays queued while the server UR
 
 ```bash
 cd ios/tests
-python3 -m unittest test_ios_app
+python3 -m unittest test_ios_app test_pipeline_layout
 ```
+
+`test_pipeline_layout` writes a phone trip folder, loads it with the analysis suite, stores the same objects through home ingest, and confirms the analysis watcher can read the landed trip. These checks run on Linux. They are not an Xcode or device test.

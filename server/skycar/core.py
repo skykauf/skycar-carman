@@ -195,6 +195,7 @@ class Ingest:
             )
             self.db.commit()
         self._write_trip_json(device_id, trip_id, body)
+        self._refresh_clip_sidecars(device_id, trip_id)
         return 200, {"trip_id": trip_id}
 
     def put_manifest(self, device_id: str, trip_id: str, body: dict) -> tuple[int, dict]:
@@ -207,6 +208,7 @@ class Ingest:
             self.db.commit()
         path = self._trip_dir(device_id, trip_id) / "manifest.json"
         path.write_text(json.dumps(body, indent=2), encoding="utf-8")
+        self._refresh_clip_sidecars(device_id, trip_id)
         return 200, {"trip_id": trip_id, "confirmed": self._trip_confirmed(device_id, trip_id)}
 
     def put_events(self, device_id: str, trip_id: str, body: dict | list) -> tuple[int, dict]:
@@ -448,6 +450,30 @@ class Ingest:
         blob = (self.cfg.storage_root / row["stored_path"]).read_bytes()
         return open_at_rest(self.storage_key, blob)
 
+    def fetch_object(self, device_id: str, object_id: str) -> tuple[int, dict | bytes, dict]:
+        """Return the client-sealed object so a paired phone can decrypt a destination copy."""
+        try:
+            uuid.UUID(object_id)
+        except Exception:
+            return 400, {"error": "invalid_object_id"}, {}
+        row = self.db.execute(
+            "SELECT * FROM objects WHERE object_id = ? AND device_id = ?",
+            (object_id, device_id),
+        ).fetchone()
+        if not row:
+            return 404, {"error": "unknown_object"}, {}
+        if row["tombstone"] or not row["stored_path"]:
+            return 410, {"error": "object_tombstoned"}, {}
+        blob = self.ciphertext(object_id)
+        if blob is None:
+            return 404, {"error": "unknown_object"}, {}
+        headers = {
+            "Content-Type": "application/octet-stream",
+            "X-Skycar-SHA256": row["sha256"],
+            "X-Skycar-Object-Kind": row["object_kind"],
+        }
+        return 200, blob, headers
+
     def _device(self, device_id: str):
         return self.db.execute(
             "SELECT * FROM devices WHERE device_id = ? AND revoked = 0",
@@ -489,9 +515,75 @@ class Ingest:
             "received_at": received,
         }
         if row["object_kind"] == "clip":
+            meta.update(self._clip_fields(device_id, row["trip_id"], row["object_id"]))
             (trip_dir / "clips" / f"{row['object_id']}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         elif row["object_kind"] == "track_chunk":
             (trip_dir / "tracks" / f"{row['object_id']}.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+    def _trip_payload(self, device_id: str, trip_id: str | None) -> dict:
+        if not trip_id:
+            return {}
+        row = self.db.execute(
+            "SELECT payload FROM trips WHERE trip_id = ? AND device_id = ?",
+            (trip_id, device_id),
+        ).fetchone()
+        if not row:
+            return {}
+        try:
+            payload = json.loads(row["payload"])
+        except json.JSONDecodeError:
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    def _clip_fields(self, device_id: str, trip_id: str | None, object_id: str) -> dict:
+        fields: dict = {}
+        payload = self._trip_payload(device_id, trip_id)
+        for clip in payload.get("clips") or []:
+            if not isinstance(clip, dict):
+                continue
+            clip_id = str(clip.get("clip_id") or clip.get("clipId") or clip.get("id") or "")
+            if clip_id.lower() != str(object_id).lower():
+                continue
+            for src, dest in (
+                ("clip_id", "clip_id"),
+                ("clipId", "clip_id"),
+                ("trip_id", "trip_id"),
+                ("tripId", "trip_id"),
+                ("index", "index"),
+                ("started_at", "started_at"),
+                ("startedAt", "started_at"),
+                ("ended_at", "ended_at"),
+                ("endedAt", "ended_at"),
+                ("duration_ms", "duration_ms"),
+                ("durationMs", "duration_ms"),
+                ("codec", "codec"),
+                ("width", "width"),
+                ("height", "height"),
+                ("fps", "fps"),
+                ("has_audio", "has_audio"),
+                ("hasAudio", "has_audio"),
+                ("locked", "locked"),
+                ("lock_reason", "lock_reason"),
+                ("lockReason", "lock_reason"),
+            ):
+                if src in clip and clip[src] is not None and dest not in fields:
+                    fields[dest] = clip[src]
+            break
+        if "clip_id" not in fields:
+            fields["clip_id"] = object_id
+        if trip_id and "trip_id" not in fields:
+            fields["trip_id"] = trip_id
+        if "locked" not in fields:
+            fields["locked"] = self._clip_locked(trip_id, object_id)
+        return fields
+
+    def _refresh_clip_sidecars(self, device_id: str, trip_id: str) -> None:
+        rows = self.db.execute(
+            "SELECT * FROM objects WHERE trip_id = ? AND device_id = ? AND object_kind = 'clip' AND tombstone = 0",
+            (trip_id, device_id),
+        ).fetchall()
+        for row in rows:
+            self._write_object_meta(device_id, row, row["sha256"], row["received_at"])
 
     def _store_receipt(self, kind: str, object_id: str, digest: str, stored_at: str) -> dict:
         existing = self._receipt_for(object_id, digest)

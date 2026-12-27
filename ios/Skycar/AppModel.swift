@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -49,6 +50,7 @@ final class AppModel: ObservableObject {
         uploads.settings = settings
         recoverInterruptedTrip()
         uploads.trips = trips
+        uploads.settings = settings
         uploads.onTripsChanged = { [weak self] trips in
             self?.trips = trips
             self?.store.saveTrips(trips)
@@ -189,6 +191,7 @@ final class AppModel: ObservableObject {
         )
         currentTrip = trip
         persistInProgress()
+        store.savePendingPoints(tripId: trip.tripId, points: [])
         startedAt = Date()
         recording = true
         pausedByInterrupt = false
@@ -217,6 +220,7 @@ final class AppModel: ObservableObject {
         UIApplication.shared.isIdleTimerDisabled = false
         sealOpenChunk()
         addEvent("trip_end", detail: reason)
+        sealOpenChunk()
         guard var trip = currentTrip else { recording = false; return }
         trip.endedAt = Date()
         trip.endReason = reason
@@ -232,6 +236,7 @@ final class AppModel: ObservableObject {
         currentTrip = trip
         trips.insert(trip, at: 0)
         store.saveTrips(trips)
+        store.savePendingPoints(tripId: trip.tripId, points: [])
         store.clearInProgress()
         uploads.trips = trips
         uploads.enqueue(trip: trip)
@@ -253,7 +258,60 @@ final class AppModel: ObservableObject {
         trip.locked = true
         currentTrip = trip
         persistInProgress()
+        store.writeClipSidecars(trip)
         addEvent("incident_lock", detail: reason)
+    }
+
+    func trackPoints(for trip: TripRecord) -> [TrackPoint] {
+        store.loadTrackPoints(trip: trip)
+    }
+
+    func gpxURL(for trip: TripRecord) -> URL? {
+        let points = trackPoints(for: trip)
+        guard !points.isEmpty else { return nil }
+        var lines = [
+            #"<?xml version="1.0" encoding="UTF-8"?>"#,
+            #"<gpx version="1.1" creator="Skycar">"#,
+            "<trk><name>\(trip.tripId.uuidString)</name><trkseg>"
+        ]
+        let formatter = ISO8601DateFormatter()
+        for point in points {
+            var body = "<trkpt lat=\"\(point.lat)\" lon=\"\(point.lon)\"><time>\(formatter.string(from: point.at))</time>"
+            if let altitude = point.altitudeM { body += "<ele>\(altitude)</ele>" }
+            body += "</trkpt>"
+            lines.append(body)
+        }
+        lines.append("</trkseg></trk></gpx>")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(trip.tripId.uuidString).gpx")
+        try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+
+    func decryptedClipURL(trip: TripRecord, clip: ClipRecord) async -> URL? {
+        let local = store.sealedClipURL(tripId: trip.tripId, clipId: clip.clipId)
+        var blob = try? Data(contentsOf: local)
+        if blob == nil {
+            blob = await fetchDestinationClip(trip: trip, clip: clip)
+        }
+        guard let blob, let key = try? ArchiveCrypto.archiveKey(), let plain = try? ArchiveCrypto.open(blob: blob, archiveKey: key) else {
+            return nil
+        }
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(clip.clipId.uuidString).mov")
+        try? plain.write(to: tmp, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        return tmp
+    }
+
+    private func fetchDestinationClip(trip: TripRecord, clip: ClipRecord) async -> Data? {
+        if trip.requiredDestinations.contains("home") || settings.destinationPolicy != .cloud,
+           let url = URL(string: settings.overlayEnabled && !settings.overlayURL.isEmpty ? settings.overlayURL : settings.homeServerURL),
+           !settings.tlsPin.isEmpty {
+            let client = HomeClient(baseURL: url, pinSHA256: settings.tlsPin, allowCellular: settings.allowCellularHome)
+            if let data = try? await client.fetchObject(clip.clipId) { return data }
+        }
+        if let dest = uploads.cloudDestination() {
+            return try? await dest.fetch(objectId: clip.clipId, sha256: clip.sha256, allowCellular: settings.allowCellularCloud)
+        }
+        return nil
     }
 
     func resumeIfForeground() {
@@ -359,6 +417,7 @@ final class AppModel: ObservableObject {
             receipts: []
         )
         trip.clips.append(clip)
+        store.writeClipSidecars(trip)
     }
 
     private func handleInterrupt() {
@@ -372,6 +431,9 @@ final class AppModel: ObservableObject {
 
     private func append(_ point: TrackPoint) {
         pendingPoints.append(point)
+        if let trip = currentTrip {
+            store.savePendingPoints(tripId: trip.tripId, points: pendingPoints)
+        }
         if pendingPoints.count >= 30 { sealOpenChunk() }
         if pendingPoints.count >= 2 {
             let a = pendingPoints[pendingPoints.count - 2]
@@ -410,6 +472,7 @@ final class AppModel: ObservableObject {
             trip.chunks.append(chunk)
             currentTrip = trip
             pendingPoints = []
+            store.savePendingPoints(tripId: trip.tripId, points: [])
             persistInProgress()
         } catch {
             statusMessage = "Could not seal a track chunk."
@@ -517,15 +580,23 @@ final class AppModel: ObservableObject {
         guard var trip = store.loadInProgress() else { return }
         for capture in store.leftoverCaptures(tripId: trip.tripId) {
             let clipId = UUID(uuidString: capture.deletingPathExtension().lastPathComponent) ?? UUID()
+            if trip.clips.contains(where: { $0.clipId == clipId }) { continue }
             do {
                 try sealCapture(url: capture, trip: &trip, clipId: clipId, start: trip.startedAt, end: Date(), audio: false)
             } catch {
                 statusMessage = "A leftover capture from an interrupted trip could not be sealed."
             }
         }
+        recoverLooseSealedClips(&trip)
+        recoverPendingPoints(&trip)
+        recoverLooseSealedChunks(&trip)
+        if trip.events.contains(where: { $0.kind == "trip_end" }) == false {
+            trip.events.append(TripEvent(eventId: UUID(), tripId: trip.tripId, clipId: trip.clips.last?.clipId, at: Date(), kind: "trip_end", detail: "interruption"))
+        }
         trip.endedAt = Date()
         trip.endReason = trip.endReason ?? "interruption"
         trip.clipCount = trip.clips.count
+        trip.locked = trip.clips.contains { $0.locked }
         trip.uploadState = .queued
         trip.requiredDestinations = trip.requiredDestinations.isEmpty ? uploads.requiredDestinations() : trip.requiredDestinations
         if let sealed = try? sealTripObjects(trip) {
@@ -535,11 +606,92 @@ final class AppModel: ObservableObject {
             trips.insert(trip, at: 0)
         }
         store.saveTrips(trips)
+        store.savePendingPoints(tripId: trip.tripId, points: [])
         store.clearInProgress()
         uploads.trips = trips
         uploads.enqueue(trip: trip)
         lastSummary = trip
         statusMessage = "An interrupted trip was recovered from sealed files on this phone."
+    }
+
+    private func recoverLooseSealedClips(_ trip: inout TripRecord) {
+        for url in store.leftoverSealedClips(tripId: trip.tripId) {
+            guard let clipId = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { continue }
+            if trip.clips.contains(where: { $0.clipId == clipId }) { continue }
+            guard let blob = try? Data(contentsOf: url) else { continue }
+            let digest = SHA256.hash(data: blob).map { String(format: "%02x", $0) }.joined()
+            trip.clips.append(ClipRecord(
+                clipId: clipId,
+                tripId: trip.tripId,
+                index: trip.clips.count,
+                startedAt: trip.startedAt,
+                endedAt: Date(),
+                durationMs: 0,
+                codec: "hevc",
+                width: settings.videoQuality == "4k" ? 3840 : 1920,
+                height: settings.videoQuality == "4k" ? 2160 : 1080,
+                fps: 30,
+                byteSize: blob.count,
+                sha256: digest,
+                wrappedContentKey: "",
+                hasAudio: false,
+                locked: false,
+                lockReason: nil,
+                localPath: url.path,
+                uploadState: .queued,
+                deletedAt: nil,
+                receipts: []
+            ))
+        }
+    }
+
+    private func recoverPendingPoints(_ trip: inout TripRecord) {
+        let pending = store.loadPendingPoints(tripId: trip.tripId)
+        guard !pending.isEmpty else { return }
+        let chunkId = UUID()
+        do {
+            let data = try JSONEncoder.iso.encode(pending)
+            let sealed = try ArchiveCrypto.seal(plaintext: data, objectId: chunkId, archiveKey: ArchiveCrypto.archiveKey())
+            let url = store.sealedChunkURL(tripId: trip.tripId, chunkId: chunkId)
+            try store.writeProtected(sealed.blob, to: url)
+            trip.chunks.append(TrackChunk(
+                chunkId: chunkId,
+                tripId: trip.tripId,
+                seq: trip.chunks.count,
+                startedAt: pending.first!.at,
+                endedAt: pending.last!.at,
+                pointCount: pending.count,
+                sha256: sealed.sha256,
+                byteSize: sealed.blob.count,
+                localPath: url.path,
+                uploadState: .queued,
+                receipts: []
+            ))
+        } catch {
+            statusMessage = "Pending track points from an interrupted trip could not be sealed."
+        }
+    }
+
+    private func recoverLooseSealedChunks(_ trip: inout TripRecord) {
+        for url in store.leftoverSealedChunks(tripId: trip.tripId) {
+            guard let chunkId = UUID(uuidString: url.deletingPathExtension().lastPathComponent) else { continue }
+            if trip.chunks.contains(where: { $0.chunkId == chunkId }) { continue }
+            guard let blob = try? Data(contentsOf: url) else { continue }
+            let digest = SHA256.hash(data: blob).map { String(format: "%02x", $0) }.joined()
+            trip.chunks.append(TrackChunk(
+                chunkId: chunkId,
+                tripId: trip.tripId,
+                seq: trip.chunks.count,
+                startedAt: trip.startedAt,
+                endedAt: Date(),
+                pointCount: 0,
+                sha256: digest,
+                byteSize: blob.count,
+                localPath: url.path,
+                uploadState: .queued,
+                receipts: []
+            ))
+        }
     }
 
     private func sealTripObjects(_ trip: TripRecord) throws -> TripRecord {

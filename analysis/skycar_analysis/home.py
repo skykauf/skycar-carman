@@ -233,15 +233,25 @@ def open_review(cfg: HomeConfig) -> str:
     return str(path)
 
 
+def _sealed_exists(directory: Path, object_id: str) -> bool:
+    if not directory.is_dir():
+        return False
+    wanted = object_id.lower()
+    for path in directory.iterdir():
+        if path.is_file() and path.suffix == ".sealed" and path.stem.lower() == wanted:
+            return True
+    return False
+
+
 def _missing_objects(trip_dir: Path, manifest: dict) -> list[str]:
     missing = []
     for item in manifest.get("clips") or []:
         object_id = str(item.get("id") or item.get("clip_id") or "")
-        if object_id and not (trip_dir / "clips" / f"{object_id}.sealed").is_file():
+        if object_id and not _sealed_exists(trip_dir / "clips", object_id):
             missing.append(object_id)
     for item in manifest.get("track_chunks") or []:
         object_id = str(item.get("id") or item.get("chunk_id") or "")
-        if object_id and not (trip_dir / "tracks" / f"{object_id}.sealed").is_file():
+        if object_id and not _sealed_exists(trip_dir / "tracks", object_id):
             missing.append(object_id)
     return missing
 

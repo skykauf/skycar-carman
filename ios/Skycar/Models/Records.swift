@@ -275,6 +275,9 @@ struct SettingsRecord: Codable {
     var tlsPin: String
     var onboardingDone: Bool
     var recoveryShown: Bool
+    var cloudRegion: String
+    var allowCellularHome: Bool
+    var allowCellularCloud: Bool
 
     static let `default` = SettingsRecord(
         destinationPolicy: .home,
@@ -293,6 +296,77 @@ struct SettingsRecord: Codable {
         paired: false,
         tlsPin: "",
         onboardingDone: false,
-        recoveryShown: false
+        recoveryShown: false,
+        cloudRegion: "us-east-1",
+        allowCellularHome: false,
+        allowCellularCloud: false
     )
+
+    init(
+        destinationPolicy: DestinationPolicy,
+        homeServerURL: String,
+        overlayURL: String,
+        overlayEnabled: Bool,
+        cloudKind: String,
+        cloudFolder: String,
+        cloudEndpoint: String,
+        videoQuality: String,
+        segmentSeconds: Int,
+        cabinAudio: Bool,
+        storageFloorBytes: Int64,
+        stationaryTimeoutSec: Int,
+        cloudReplicationByHome: Bool,
+        paired: Bool,
+        tlsPin: String,
+        onboardingDone: Bool,
+        recoveryShown: Bool,
+        cloudRegion: String,
+        allowCellularHome: Bool,
+        allowCellularCloud: Bool
+    ) {
+        self.destinationPolicy = destinationPolicy
+        self.homeServerURL = homeServerURL
+        self.overlayURL = overlayURL
+        self.overlayEnabled = overlayEnabled
+        self.cloudKind = cloudKind
+        self.cloudFolder = cloudFolder
+        self.cloudEndpoint = cloudEndpoint
+        self.videoQuality = videoQuality
+        self.segmentSeconds = segmentSeconds
+        self.cabinAudio = cabinAudio
+        self.storageFloorBytes = storageFloorBytes
+        self.stationaryTimeoutSec = stationaryTimeoutSec
+        self.cloudReplicationByHome = cloudReplicationByHome
+        self.paired = paired
+        self.tlsPin = tlsPin
+        self.onboardingDone = onboardingDone
+        self.recoveryShown = recoveryShown
+        self.cloudRegion = cloudRegion
+        self.allowCellularHome = allowCellularHome
+        self.allowCellularCloud = allowCellularCloud
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        destinationPolicy = try c.decodeIfPresent(DestinationPolicy.self, forKey: .destinationPolicy) ?? .home
+        homeServerURL = try c.decodeIfPresent(String.self, forKey: .homeServerURL) ?? "https://skycar.home.arpa"
+        overlayURL = try c.decodeIfPresent(String.self, forKey: .overlayURL) ?? ""
+        overlayEnabled = try c.decodeIfPresent(Bool.self, forKey: .overlayEnabled) ?? false
+        cloudKind = try c.decodeIfPresent(String.self, forKey: .cloudKind) ?? "s3"
+        cloudFolder = try c.decodeIfPresent(String.self, forKey: .cloudFolder) ?? ""
+        cloudEndpoint = try c.decodeIfPresent(String.self, forKey: .cloudEndpoint) ?? ""
+        videoQuality = try c.decodeIfPresent(String.self, forKey: .videoQuality) ?? "1080p"
+        segmentSeconds = try c.decodeIfPresent(Int.self, forKey: .segmentSeconds) ?? 60
+        cabinAudio = try c.decodeIfPresent(Bool.self, forKey: .cabinAudio) ?? false
+        storageFloorBytes = try c.decodeIfPresent(Int64.self, forKey: .storageFloorBytes) ?? 1_500_000_000
+        stationaryTimeoutSec = try c.decodeIfPresent(Int.self, forKey: .stationaryTimeoutSec) ?? 300
+        cloudReplicationByHome = try c.decodeIfPresent(Bool.self, forKey: .cloudReplicationByHome) ?? false
+        paired = try c.decodeIfPresent(Bool.self, forKey: .paired) ?? false
+        tlsPin = try c.decodeIfPresent(String.self, forKey: .tlsPin) ?? ""
+        onboardingDone = try c.decodeIfPresent(Bool.self, forKey: .onboardingDone) ?? false
+        recoveryShown = try c.decodeIfPresent(Bool.self, forKey: .recoveryShown) ?? false
+        cloudRegion = try c.decodeIfPresent(String.self, forKey: .cloudRegion) ?? "us-east-1"
+        allowCellularHome = try c.decodeIfPresent(Bool.self, forKey: .allowCellularHome) ?? false
+        allowCellularCloud = try c.decodeIfPresent(Bool.self, forKey: .allowCellularCloud) ?? false
+    }
 }

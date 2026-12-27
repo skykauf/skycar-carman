@@ -65,9 +65,9 @@ The suite can only analyze fields that were written. These facts are not in the 
 | Road picture during a camera gap | Video stops. The track may continue. |
 | Wheel speed, steering angle, throttle, brake pressure | Not recorded. Speed and heading come from the phone location fix. |
 | Heading from the compass | The location tracker starts heading updates, but a track point stores `course` from the location fix, not a compass heading. |
-| Clip duration, codec, size, frame rate, audio, and lock on the home-server sidecar | The ingest server writes a sidecar with `object_id`, `object_kind`, `sha256`, `byte_size`, and `received_at`. It does not copy the phone clip fields `duration_ms`, `codec`, `width`, `height`, `fps`, `has_audio`, `locked`, or `lock_reason` into that sidecar. |
-| Trip distance, clip count, video-gap count, start reason, end reason, and lock on the home-server `trip.json` | The phone's home upload currently sends `trip_id`, `device_id`, `started_at`, `ended_at`, and `upload_state`. Other trip fields remain on the phone record unless some other writer adds them. |
-| Event `clip_id` on the home-server event upload | The phone's home event upload currently sends `event_id`, `trip_id`, `kind`, `detail`, and `at`. |
+| Clip duration, codec, size, frame rate, audio, and lock on the home-server sidecar | The phone trip upload includes those clip fields. The ingest server copies them into `clips/{clip_id}.json` beside `object_id`, `object_kind`, `sha256`, `byte_size`, and `received_at`. |
+| Trip distance, clip count, video-gap count, start reason, end reason, and lock on the home-server `trip.json` | The phone's home upload sends those trip fields, plus clip records and events, and the ingest server writes them to `trip.json`. |
+| Event `clip_id` on the home-server event upload | The phone's home event upload sends `clip_id` when the event refers to a clip. |
 | GPX | Analysis reads `tracks/trip.gpx` when chunk points are absent. The current ingest server stores sealed chunks and a metadata sidecar. It does not have to materialize GPX. |
 | Manifest hash check | `manifest.json` lists object ids and hashes. The watcher waits until each listed clip and track chunk exists as `{id}.sealed`. It does not recompute SHA-256. |
 

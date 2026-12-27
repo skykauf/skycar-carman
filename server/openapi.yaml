@@ -229,6 +229,33 @@ paths:
                     format: date-time
         "422":
           description: Hash mismatch; partial object discarded
+  /v1/objects/{object_id}:
+    get:
+      summary: Download the client-sealed object for destination playback
+      security: [{ deviceToken: [] }]
+      parameters:
+        - in: path
+          name: object_id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Client-sealed bytes. The server unwraps its storage layer and does not decrypt the archive envelope.
+          headers:
+            X-Skycar-SHA256:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Unknown object
+        "410":
+          description: Object tombstoned
   /v1/trips:
     get:
       summary: List trips for the authenticated device
@@ -292,6 +319,30 @@ components:
         ended_at:
           type: string
           format: date-time
+        start_reason:
+          type: string
+        end_reason:
+          type: string
+        distance_m:
+          type: number
+        clip_count:
+          type: integer
+        video_gap_count:
+          type: integer
+        locked:
+          type: boolean
+        required_destinations:
+          type: array
+          items:
+            type: string
+        clips:
+          type: array
+          items:
+            type: object
+        events:
+          type: array
+          items:
+            type: object
         upload_state:
           type: string
     HashRef:

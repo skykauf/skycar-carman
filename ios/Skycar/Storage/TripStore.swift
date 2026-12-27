@@ -56,6 +56,14 @@ final class TripStore {
         tripDir(tripId).appendingPathComponent("\(objectId.uuidString).manifest.sealed")
     }
 
+    func clipSidecarURL(tripId: UUID, clipId: UUID) -> URL {
+        tripDir(tripId).appendingPathComponent("clips/\(clipId.uuidString).json")
+    }
+
+    func pendingPointsURL(tripId: UUID) -> URL {
+        tripDir(tripId).appendingPathComponent("tracks/pending.json")
+    }
+
     func testCaptureURL() -> URL {
         root.appendingPathComponent("test-clip.capture")
     }
@@ -80,10 +88,66 @@ final class TripStore {
             try? data.write(to: inProgressURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             excludeFromBackup(inProgressURL)
         }
+        writeTripFiles(trip)
+    }
+
+    func writeTripFiles(_ trip: TripRecord) {
         let url = tripDir(trip.tripId).appendingPathComponent("trip.json")
         if let data = try? encoder.encode(trip) {
             try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            excludeFromBackup(url)
         }
+        writeEvents(trip)
+        writeClipSidecars(trip)
+    }
+
+    func writeEvents(_ trip: TripRecord) {
+        let events = trip.events.map { event -> String in
+            let data = try? encoder.encode(event)
+            return data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        }.filter { !$0.isEmpty }
+        let url = tripDir(trip.tripId).appendingPathComponent("events.jsonl")
+        try? events.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+        excludeFromBackup(url)
+    }
+
+    func writeClipSidecars(_ trip: TripRecord) {
+        for clip in trip.clips {
+            let url = clipSidecarURL(tripId: trip.tripId, clipId: clip.clipId)
+            if let data = try? encoder.encode(clip) {
+                try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+                excludeFromBackup(url)
+            }
+        }
+    }
+
+    func savePendingPoints(tripId: UUID, points: [TrackPoint]) {
+        let url = pendingPointsURL(tripId: tripId)
+        if points.isEmpty {
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+        if let data = try? encoder.encode(points) {
+            try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            excludeFromBackup(url)
+        }
+    }
+
+    func loadPendingPoints(tripId: UUID) -> [TrackPoint] {
+        guard let data = try? Data(contentsOf: pendingPointsURL(tripId: tripId)) else { return [] }
+        return (try? decoder.decode([TrackPoint].self, from: data)) ?? []
+    }
+
+    func leftoverSealedClips(tripId: UUID) -> [URL] {
+        let dir = tripDir(tripId).appendingPathComponent("clips")
+        let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return items.filter { $0.pathExtension == "sealed" }
+    }
+
+    func leftoverSealedChunks(tripId: UUID) -> [URL] {
+        let dir = tripDir(tripId).appendingPathComponent("tracks")
+        let items = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        return items.filter { $0.pathExtension == "sealed" }
     }
 
     func loadInProgress() -> TripRecord? {
@@ -113,15 +177,7 @@ final class TripStore {
             excludeFromBackup(tripsIndexURL)
         }
         for trip in trips {
-            let url = tripDir(trip.tripId).appendingPathComponent("trip.json")
-            if let data = try? encoder.encode(trip) {
-                try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            }
-            let events = trip.events.map { event -> String in
-                let data = try? encoder.encode(event)
-                return data.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-            }.filter { !$0.isEmpty }
-            try? events.joined(separator: "\n").write(to: tripDir(trip.tripId).appendingPathComponent("events.jsonl"), atomically: true, encoding: .utf8)
+            writeTripFiles(trip)
         }
     }
 
@@ -148,6 +204,20 @@ final class TripStore {
         let capture = captureURL(tripId: trip.tripId, clipId: clip.clipId)
         try? FileManager.default.removeItem(at: sealed)
         try? FileManager.default.removeItem(at: capture)
+    }
+
+    func loadTrackPoints(trip: TripRecord) -> [TrackPoint] {
+        var points: [TrackPoint] = []
+        let key = try? ArchiveCrypto.archiveKey()
+        for chunk in trip.chunks.sorted(by: { $0.seq < $1.seq }) {
+            let url = sealedChunkURL(tripId: trip.tripId, chunkId: chunk.chunkId)
+            guard let blob = try? Data(contentsOf: url), let key, let plain = try? ArchiveCrypto.open(blob: blob, archiveKey: key) else { continue }
+            if let decoded = try? decoder.decode([TrackPoint].self, from: plain) {
+                points.append(contentsOf: decoded)
+            }
+        }
+        points.append(contentsOf: loadPendingPoints(tripId: trip.tripId))
+        return points.sorted { $0.at < $1.at }
     }
 
     func deleteLocalChunk(tripId: UUID, chunkId: UUID) {

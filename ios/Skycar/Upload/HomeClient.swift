@@ -81,14 +81,53 @@ final class HomeClient: NSObject, URLSessionDelegate {
 
     func putTrip(_ trip: TripRecord) async throws {
         let token = try await currentToken()
-        let payload: [String: Any] = [
+        let iso = ISO8601DateFormatter()
+        var payload: [String: Any] = [
             "trip_id": trip.tripId.uuidString.lowercased(),
             "device_id": trip.deviceId.uuidString.lowercased(),
-            "started_at": ISO8601DateFormatter().string(from: trip.startedAt),
-            "ended_at": trip.endedAt.map { ISO8601DateFormatter().string(from: $0) } as Any,
-            "end_reason": trip.endReason as Any,
-            "upload_state": trip.uploadState.rawValue
+            "started_at": iso.string(from: trip.startedAt),
+            "start_reason": trip.startReason,
+            "distance_m": trip.distanceM,
+            "clip_count": trip.clipCount,
+            "video_gap_count": trip.videoGapCount,
+            "upload_state": trip.uploadState.rawValue,
+            "locked": trip.locked,
+            "required_destinations": trip.requiredDestinations,
+            "clips": trip.clips.map { clip -> [String: Any] in
+                var row: [String: Any] = [
+                    "clip_id": clip.clipId.uuidString.lowercased(),
+                    "trip_id": clip.tripId.uuidString.lowercased(),
+                    "index": clip.index,
+                    "started_at": iso.string(from: clip.startedAt),
+                    "duration_ms": clip.durationMs,
+                    "codec": clip.codec,
+                    "width": clip.width,
+                    "height": clip.height,
+                    "fps": clip.fps,
+                    "byte_size": clip.byteSize,
+                    "sha256": clip.sha256,
+                    "has_audio": clip.hasAudio,
+                    "locked": clip.locked,
+                    "upload_state": clip.uploadState.rawValue
+                ]
+                if let ended = clip.endedAt { row["ended_at"] = iso.string(from: ended) }
+                if let reason = clip.lockReason { row["lock_reason"] = reason }
+                return row
+            },
+            "events": trip.events.map { event -> [String: Any] in
+                var row: [String: Any] = [
+                    "event_id": event.eventId.uuidString.lowercased(),
+                    "trip_id": event.tripId.uuidString.lowercased(),
+                    "kind": event.kind,
+                    "detail": event.detail,
+                    "at": iso.string(from: event.at)
+                ]
+                if let clipId = event.clipId { row["clip_id"] = clipId.uuidString.lowercased() }
+                return row
+            }
         ]
+        if let ended = trip.endedAt { payload["ended_at"] = iso.string(from: ended) }
+        if let reason = trip.endReason { payload["end_reason"] = reason }
         _ = try await send(method: "PUT", path: "/v1/trips/\(trip.tripId.uuidString.lowercased())", json: payload, token: token, signed: true)
     }
 
@@ -110,15 +149,46 @@ final class HomeClient: NSObject, URLSessionDelegate {
     func putEvents(trip: TripRecord) async throws {
         let token = try await currentToken()
         let events = trip.events.map { event -> [String: Any] in
-            [
+            var row: [String: Any] = [
                 "event_id": event.eventId.uuidString.lowercased(),
                 "trip_id": event.tripId.uuidString.lowercased(),
                 "kind": event.kind,
                 "detail": event.detail,
                 "at": ISO8601DateFormatter().string(from: event.at)
             ]
+            if let clipId = event.clipId {
+                row["clip_id"] = clipId.uuidString.lowercased()
+            }
+            return row
         }
         _ = try await send(method: "PUT", path: "/v1/trips/\(trip.tripId.uuidString.lowercased())/events", json: ["events": events], token: token, signed: true)
+    }
+
+    func fetchObject(_ objectId: UUID) async throws -> Data {
+        let token = try await currentToken()
+        let path = "/v1/objects/\(objectId.uuidString.lowercased())"
+        var request = URLRequest(url: URL(string: path, relativeTo: baseURL)!)
+        request.httpMethod = "GET"
+        try sign(&request, token: token, path: path, body: Data())
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 {
+            let fresh = try await sessionToken()
+            return try await fetchObjectRetry(objectId, token: fresh)
+        }
+        guard code == 200 else { throw URLError(.badServerResponse) }
+        return data
+    }
+
+    private func fetchObjectRetry(_ objectId: UUID, token: String) async throws -> Data {
+        let path = "/v1/objects/\(objectId.uuidString.lowercased())"
+        var request = URLRequest(url: URL(string: path, relativeTo: baseURL)!)
+        request.httpMethod = "GET"
+        try sign(&request, token: token, path: path, body: Data())
+        let (data, response) = try await session.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard code == 200 else { throw URLError(.badServerResponse) }
+        return data
     }
 
     func upload(objectKind: ObjectKind, objectId: UUID, tripId: UUID, sha256: String, file: URL, offset: Int) async throws -> (Receipt?, Int) {
@@ -170,7 +240,7 @@ final class HomeClient: NSObject, URLSessionDelegate {
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("skycar-patch-\(UUID().uuidString)")
         try body.write(to: temp, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         defer { try? FileManager.default.removeItem(at: temp) }
-        let (_, response) = try await BackgroundTransfer.shared.upload(request: request, from: temp)
+        let (_, response) = try await BackgroundTransfer.shared.upload(request: request, from: temp, allowCellular: allowCellular)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { _ = try await sessionToken(); return try await patch(uploadId: uploadId, offset: offset, body: body, token: try await currentToken()) }
         guard code == 204 else { throw URLError(.badServerResponse) }

@@ -97,6 +97,11 @@ class Handler(BaseHTTPRequestHandler):
             if len(parts) == 4 and parts[:2] == ["v1", "uploads"] and parts[3] == "complete" and method == "POST":
                 status, payload = ingest.complete_upload(device_id, parts[2])
                 return self._json(status, payload)
+            if len(parts) == 3 and parts[:2] == ["v1", "objects"] and method in {"GET", "HEAD"}:
+                status, payload, extra = ingest.fetch_object(device_id, parts[2])
+                if status == 200 and isinstance(payload, (bytes, bytearray)):
+                    return self._bytes(status, bytes(payload), extra, head=(method == "HEAD"))
+                return self._json(status, payload if isinstance(payload, dict) else {"error": "server_error"})
         except Exception:
             return self._json(500, {"error": "server_error"})
         return self._json(404, {"error": "not_found"})
@@ -112,6 +117,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if not head and data:
             self.wfile.write(data)
+
+    def _bytes(self, status: int, payload: bytes, extra: dict | None = None, head: bool = False) -> None:
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(payload)))
+        for key, value in (extra or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if not head:
+            self.wfile.write(payload)
 
 
 def serve(cfg: Config) -> None:
