@@ -20,8 +20,9 @@ class Config:
     s3_endpoint: str = "https://s3.example.invalid"
     s3_region: str = "us-east-1"
     s3_bucket: str = "skycar-placeholder"
-    s3_access_key_env: str = "SKYCAR_S3_ACCESS_KEY"
-    s3_secret_key_env: str = "SKYCAR_S3_SECRET_KEY"
+    # Environment variable names only. The credential values stay in the environment.
+    s3_id_env: str = "SKYCAR_S3_ACCESS_KEY"
+    s3_hmac_env: str = "SKYCAR_S3_SECRET_KEY"
     normal_retention_days: int = 30
     locked_retention_days: int = 180
     quota_bytes: int = 0
@@ -39,7 +40,12 @@ def load_config(path: str | None = None) -> Config:
         with cfg_path.open("rb") as fh:
             data = tomllib.load(fh)
     cfg = Config()
+    aliases = {
+        "s3_access_key_env": "s3_id_env",
+        "s3_secret_key_env": "s3_hmac_env",
+    }
     for key, value in data.items():
+        key = aliases.get(key, key)
         if not hasattr(cfg, key):
             continue
         current = getattr(cfg, key)

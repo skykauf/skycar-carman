@@ -9,15 +9,16 @@ tls_key = "server/local/tls.key"
 storage_key = "server/local/storage.key"
 destination_id = "home"
 
-# Optional cloud replication. Credentials stay in this local file or the environment.
+# Optional cloud replication. Credentials stay in the environment, never in this file.
 # replication = "off" | "folder" | "s3"
 replication = "off"
 replication_folder = "server/local/replica"
 s3_endpoint = "https://s3.example.invalid"
 s3_region = "us-east-1"
 s3_bucket = "skycar-placeholder"
-s3_access_key_env = "SKYCAR_S3_ACCESS_KEY"
-s3_secret_key_env = "SKYCAR_S3_SECRET_KEY"
+# Environment variable names only. Export the real keys in those variables.
+s3_id_env = "SKYCAR_S3_ACCESS_KEY"
+s3_hmac_env = "SKYCAR_S3_SECRET_KEY"
 
 normal_retention_days = 30
 locked_retention_days = 180

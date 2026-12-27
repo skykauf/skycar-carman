@@ -28,8 +28,8 @@ def replicate_object(cfg: Config, object_id: str, digest: str, ciphertext: bytes
 
 
 def _s3_put(cfg: Config, object_id: str, digest: str, ciphertext: bytes) -> None:
-    access = os.environ.get(cfg.s3_access_key_env, "")
-    secret = os.environ.get(cfg.s3_secret_key_env, "")
+    access = os.environ.get(cfg.s3_id_env, "")
+    secret = os.environ.get(cfg.s3_hmac_env, "")
     if not access or not secret:
         raise RuntimeError("s3 credentials missing from environment")
     endpoint = cfg.s3_endpoint.rstrip("/")

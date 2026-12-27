@@ -344,5 +344,38 @@ class IngestTests(unittest.TestCase):
         self.assertEqual(status, 401, payload)
 
 
+class ConfigEnvNameTests(unittest.TestCase):
+    def test_init_writes_env_names_not_credentials(self):
+        from skycar.__main__ import init_local
+        from skycar.config import load_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            init_local(root)
+            text = (root / "config.toml").read_text(encoding="utf-8")
+            self.assertIn("s3_id_env", text)
+            self.assertIn("s3_hmac_env", text)
+            self.assertNotIn("s3_access_key_env", text)
+            self.assertNotIn("s3_secret_key_env", text)
+            cfg = load_config(str(root / "config.toml"))
+            self.assertTrue(cfg.s3_id_env)
+            self.assertTrue(cfg.s3_hmac_env)
+            self.assertNotEqual(cfg.s3_id_env, cfg.s3_hmac_env)
+
+    def test_legacy_env_name_keys_still_load(self):
+        from skycar.config import load_config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text(
+                's3_access_key_env = "id_env"\n'
+                's3_secret_key_env = "hmac_env"\n',
+                encoding="utf-8",
+            )
+            cfg = load_config(str(path))
+            self.assertEqual(cfg.s3_id_env, "id_env")
+            self.assertEqual(cfg.s3_hmac_env, "hmac_env")
+
+
 if __name__ == "__main__":
     unittest.main()
