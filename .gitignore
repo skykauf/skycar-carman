@@ -14,9 +14,14 @@ credentials.json
 /var/
 data/
 footage/
+analysis-out/
+archive-key
+archive-key.txt
 server/local/
 server/config.toml
 *.sqlite
+
+# Python
 __pycache__/
 *.pyc
 .pytest_cache/
