@@ -36,6 +36,8 @@ class Sample:
     yaw_rate_dps: float | None
     lateral_mps2: float | None
     speed_source: str
+    peak_accel_g: float | None = None
+    peak_rotation_dps: float | None = None
 
 
 def build_samples(points: list[TrackPoint]) -> list[Sample]:
@@ -61,6 +63,8 @@ def build_samples(points: list[TrackPoint]) -> list[Sample]:
                 yaw_rate_dps=None,
                 lateral_mps2=None,
                 speed_source=source,
+                peak_accel_g=point.peak_accel_g,
+                peak_rotation_dps=point.peak_rotation_dps,
             )
         )
     for index in range(1, len(samples)):

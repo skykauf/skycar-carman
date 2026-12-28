@@ -131,3 +131,5 @@ If the trip policy also includes a cloud destination, that destination has its o
 - Captured footage
 
 Use environment variables or a local config file that is gitignored when implementation starts. The repository stays public; secrets stay off it.
+
+Driving analysis and the review web app read the stored archive on this machine. They do not add a public ingest port. See [analysis.md](analysis.md) and [analysis-web.md](analysis-web.md).

@@ -7,11 +7,13 @@ from pathlib import Path
 import numpy as np
 
 from .device import select_device
+from .enrich import enrich
 from .events import detect_events
 from .geo import format_time
 from .metrics import Sample, build_samples, trip_metrics
 from .models import TripBundle
 from .models_ml import SEQ_FEATURES, SEQ_WINDOW, LocalModels, frame_signals
+from .offmap import OfflineMap
 from .video import ffmpeg_available, probe_video, sample_frames, write_thumbnail
 
 
@@ -21,6 +23,7 @@ def analyze_trip(
     *,
     device_prefer: str | None = None,
     frame_count: int = 6,
+    map_path: Path | None = None,
 ) -> dict:
     samples = build_samples(bundle.points)
     metrics = trip_metrics(bundle, samples)
@@ -32,6 +35,17 @@ def analyze_trip(
     events.extend(sequence.get("events", []))
     events.extend(vision.get("events", []))
     events.sort(key=lambda event: event["at"])
+    rows = [_sample_row(sample) for sample in samples]
+    limits = list(LIMITS)
+    if map_path and Path(map_path).is_file():
+        offmap = OfflineMap(map_path)
+        try:
+            enrich(offmap, rows, metrics, events)
+        finally:
+            offmap.close()
+        limits[0] = MAP_LIMIT
+    if any(row.get("peak_accel_g") is not None for row in rows):
+        limits = [MOTION_LIMIT if item.startswith("A continuous accelerometer") else item for item in limits]
     summary = {
         "trip_id": bundle.trip_id,
         "layout": bundle.layout,
@@ -41,14 +55,14 @@ def analyze_trip(
         "sequence": {key: value for key, value in sequence.items() if key != "events"},
         "vision": {key: value for key, value in vision.items() if key != "events"},
         "warnings": bundle.warnings + vision.get("warnings", []),
-        "limits": LIMITS,
+        "limits": limits,
     }
     return {
         "summary": summary,
         "metrics": metrics,
         "events": events,
         "track": _geojson(samples),
-        "samples": [_sample_row(sample) for sample in samples],
+        "samples": rows,
     }
 
 
@@ -162,6 +176,7 @@ def _vision_summary(models: LocalModels, bundle: TripBundle, output_dir: Path, f
             {
                 "clip_id": clip.clip_id,
                 "index": clip.index,
+                "started_at": format_time(clip.started_at) if clip.started_at else None,
                 "sampled": len(frames),
                 "labels": counts,
                 "probe": probe,
@@ -210,6 +225,8 @@ def _sample_row(sample: Sample) -> dict:
         "altitude_m": sample.altitude_m,
         "h_accuracy_m": sample.h_accuracy_m,
         "speed_source": sample.speed_source,
+        "peak_accel_g": sample.peak_accel_g,
+        "peak_rotation_dps": sample.peak_rotation_dps,
     }
 
 
@@ -225,6 +242,13 @@ def _thin(events: list[dict], gap_s: float = 6.0) -> list[dict]:
         kept.append(event)
     return kept
 
+
+MAP_LIMIT = (
+    "Speed limits, stop signs, and signals come from OpenStreetMap and can be missing or out of date."
+)
+MOTION_LIMIT = (
+    "Motion is kept as one peak per GPS fix while the camera session runs, not as a continuous waveform."
+)
 
 LIMITS = [
     "Posted speed limits, stop signs, and signals are unknown unless a later offline map is added.",

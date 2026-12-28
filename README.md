@@ -24,6 +24,7 @@ This repository is public. It holds the product design, the iOS app, the home in
 - [Dock assembly](docs/assembly.md)
 - [Driving analysis](docs/analysis.md) — trips, events, and review on the owner's machine
 - [Analysis API](docs/analysis-api.md) — stored and returned analysis fields, commands, and local review endpoints
+- [Analysis web app](docs/analysis-web.md) — Next.js review UI for analysis output, private on the home server and ready for a later Vercel host
 - [Sealed object format](docs/sealed-format.md)
 
 ## iOS app
@@ -80,6 +81,8 @@ PYTHONPATH=analysis python3 -m skycar_analysis home start --config analysis/loca
 ```
 
 `analysis/local/` is gitignored. Put the archive key there. The watcher serves the review on localhost only.
+
+The Next.js review UI is in [`web/`](web/). Point `SKYCAR_ANALYSIS_DIR` at the analysis output folder. Keep that app on a private path. Details are in [docs/analysis-web.md](docs/analysis-web.md).
 
 ## Home server contract
 

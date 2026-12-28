@@ -96,13 +96,29 @@ If `torch` is installed and it can see CUDA or Apple MPS, both models run on tha
 
 A GPU helps when a trip has many clips and the owner raises `--frames`. The metrics and the threshold events do not need a GPU.
 
+## Offline map
+
+A local copy of OpenStreetMap supplies street addresses, road names, posted speed limits, stop signs, and traffic signals. No coordinate leaves the machine. Download a regional extract, then build the lookup once:
+
+```bash
+python3 -m pip install osmium
+curl -LO https://download.geofabrik.de/north-america/us/massachusetts-latest.osm.pbf
+PYTHONPATH=analysis python3 -m skycar_analysis.offmap massachusetts-latest.osm.pbf analysis/local/offmap.sqlite
+```
+
+The home config reads `offline_map`, default `analysis/local/offmap.sqlite`. A one-shot run takes `--map`. Without the file, addresses and limits are left out. Analyze trips again after adding or refreshing it. Map data is (c) OpenStreetMap contributors, under the ODbL.
+
+With a map, a stop near a sign or signal says so, and an `over_limit` event marks at least 5 seconds at 10 mph or more above the mapped limit. Many roads have no mapped limit. Rolling stops are not flagged, because the map does not say reliably which approach a sign faces.
+
+The phone also records the largest user acceleration (gravity removed) and rotation rate beside each GPS fix. A peak of 0.6 g or more is a `jolt` event.
+
 ## What the setup cannot know
 
-- The posted speed limit, a stop sign, or a signal, unless the owner later adds an offline map. This suite does not call a map service.
+- The posted speed limit, a stop sign, or a signal where the offline map lacks it or there is no map. This suite does not call a map service.
 - Who was driving, whether a seatbelt was used, or whether a phone was handled. The camera faces the road.
 - Cabin conversation. The microphone stays off while CarPlay is connected.
 - What happened on the road while video was stopped. The track can continue; the picture cannot.
-- A continuous bump and vibration history, unless a motion log is added later.
+- A continuous bump and vibration waveform. Only one peak per GPS fix is kept.
 - Road name, lane, or traffic around the car.
 - Whether a hard brake was required. The flag only says speed fell quickly.
 
@@ -143,6 +159,8 @@ PYTHONPATH=analysis python3 -m skycar_analysis home start --config analysis/loca
 ```
 
 The watcher checks the storage root, waits until a trip's manifest objects are on disk, analyzes the trip, and serves the review pages on `127.0.0.1` only. A GPU is used when this process can see one. Otherwise it uses the CPU.
+
+The Next.js app in [`web/`](../web/) can read the same output folder. Keep that review on a private path. See [analysis-web.md](analysis-web.md).
 
 ```bash
 PYTHONPATH=analysis python3 -m skycar_analysis home status --config analysis/local/config.toml

@@ -167,6 +167,8 @@ def _point_from_record(record: dict) -> TrackPoint:
         course_deg=_optional_float(record.get("course_deg")),
         h_accuracy_m=_optional_float(record.get("h_accuracy_m")),
         altitude_m=_optional_float(record.get("altitude_m")),
+        peak_accel_g=_optional_float(record.get("peak_accel_g")),
+        peak_rotation_dps=_optional_float(record.get("peak_rotation_dps")),
     )
 
 
@@ -453,6 +455,8 @@ _POINT_KEYS = {
     "courseDeg": "course_deg",
     "hAccuracyM": "h_accuracy_m",
     "altitudeM": "altitude_m",
+    "peakAccelG": "peak_accel_g",
+    "peakRotationDps": "peak_rotation_dps",
 }
 _EVENT_KEYS = {
     "eventId": "event_id",

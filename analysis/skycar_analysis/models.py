@@ -16,6 +16,8 @@ class TrackPoint:
     course_deg: float | None = None
     h_accuracy_m: float | None = None
     altitude_m: float | None = None
+    peak_accel_g: float | None = None
+    peak_rotation_dps: float | None = None
 
 
 @dataclass

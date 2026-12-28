@@ -18,6 +18,9 @@ from .metrics import (
 from .models import EventRecord, TripBundle
 
 
+JOLT_G = 0.6
+
+
 def detect_events(bundle: TripBundle, samples: list[Sample]) -> list[dict]:
     events: list[dict] = []
     for recorded in bundle.events:
@@ -25,6 +28,7 @@ def detect_events(bundle: TripBundle, samples: list[Sample]) -> list[dict]:
     events.extend(_clip_events(bundle))
     events.extend(_track_events(samples))
     events.extend(_motion_events(bundle))
+    events.extend(_jolt_events(samples))
     events.sort(key=lambda event: event["at"])
     return _merge_neighbors(events)
 
@@ -253,6 +257,25 @@ def _motion_events(bundle: TripBundle) -> list[dict]:
     return events
 
 
+def _jolt_events(samples: list[Sample]) -> list[dict]:
+    """Peaks with gravity removed, recorded by the phone beside each GPS fix."""
+    return [
+        {
+            "at": format_time(sample.at),
+            "kind": "jolt",
+            "source": "motion",
+            "severity": "medium",
+            "clip_id": None,
+            "detail": f"{sample.peak_accel_g:.2f} g",
+            "meaning": "The phone felt a sharp bump, brake, or swerve. Check the clip.",
+            "lat": round(sample.lat, 6),
+            "lon": round(sample.lon, 6),
+        }
+        for sample in samples
+        if sample.peak_accel_g is not None and sample.peak_accel_g >= JOLT_G
+    ]
+
+
 def _merge_neighbors(events: list[dict]) -> list[dict]:
     merged: list[dict] = []
     for event in events:
@@ -260,7 +283,7 @@ def _merge_neighbors(events: list[dict]) -> list[dict]:
             merged
             and event["kind"] == merged[-1]["kind"]
             and event["source"] == merged[-1]["source"]
-            and event["kind"] in {"hard_brake", "hard_accel", "hard_corner", "high_speed", "motion_spike"}
+            and event["kind"] in {"hard_brake", "hard_accel", "hard_corner", "high_speed", "motion_spike", "jolt"}
             and _seconds_apart(merged[-1]["at"], event["at"]) <= 2.0
         ):
             continue

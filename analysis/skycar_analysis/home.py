@@ -31,6 +31,7 @@ class HomeConfig:
     storage_key: Path
     device: str = "auto"
     frames: int = 6
+    offline_map: Path = Path("analysis/local/offmap.sqlite")
     poll_seconds: float = 5
     review_host: str = "127.0.0.1"
     review_port: int = 8765
@@ -85,6 +86,7 @@ def load_home_config(path: Path | None = None) -> HomeConfig:
         storage_key=resolve(str(data.get("storage_key", "server/local/storage.key"))),
         device=str(data.get("device", "auto")),
         frames=int(data.get("frames", 6)),
+        offline_map=resolve(str(data.get("offline_map", "analysis/local/offmap.sqlite"))),
         poll_seconds=float(data.get("poll_seconds", 5)),
         review_host=str(data.get("review_host", "127.0.0.1")),
         review_port=int(data.get("review_port", 8765)),
@@ -156,7 +158,7 @@ def analyze_ready(cfg: HomeConfig, *, only: str | None = None, force: bool = Fal
                 continue
             try:
                 bundle = load_trip(trip_dir, archive_key=archive, storage_key=storage, work_dir=Path(scratch))
-                result = analyze_trip(bundle, cfg.output_dir, device_prefer=cfg.device, frame_count=cfg.frames)
+                result = analyze_trip(bundle, cfg.output_dir, device_prefer=cfg.device, frame_count=cfg.frames, map_path=cfg.offline_map)
                 write_trip(cfg.output_dir, result)
                 state["trips"][trip_id] = {
                     "status": "analyzed",

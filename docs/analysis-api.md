@@ -4,7 +4,7 @@ This document is the field reference for the local driving-analysis suite. It co
 
 Analysis runs on the owner's machine or home server. It does not upload footage, and it does not write results to Apple Photos or Google Photos. The public repository must not contain keys, tokens, real server addresses, or footage.
 
-Related reading: [analysis.md](analysis.md), [data-model.md](data-model.md), [storage.md](storage.md), [home-server.md](home-server.md), [sealed-format.md](sealed-format.md).
+Related reading: [analysis.md](analysis.md), [analysis-web.md](analysis-web.md), [data-model.md](data-model.md), [storage.md](storage.md), [home-server.md](home-server.md), [sealed-format.md](sealed-format.md).
 
 ## Conventions
 
@@ -304,6 +304,14 @@ If `manifest.json` is absent, readiness falls back to `trip.json`:
 
 Rounding on write: speed, acceleration, and lateral acceleration to 3 decimals; course to 1 decimal.
 
+## Map and motion fields
+
+Track points may carry `peak_accel_g` and `peak_rotation_dps` (phone names `peakAccelG`, `peakRotationDps`): the largest user acceleration and rotation rate since the previous fix, or null. Both are copied to `samples.json`.
+
+With an offline map, each sample also has `address`, `road`, and `speed_limit_mph`, and `metrics.start` and `metrics.end` have `address`. Any of these may be null.
+
+Two more event kinds exist. `over_limit` (source `map`, `medium`) is at least 5 s at 10 mph or more above the mapped limit, with `value` in m/s and `duration_s`. `jolt` (source `motion`, `medium`) is a `peak_accel_g` of 0.6 or more. A `stop` near a mapped sign or signal says so in `detail`.
+
 ## Metrics
 
 `metrics.json` and `summary.metrics` are the same object.
@@ -488,6 +496,7 @@ Vision clip row, stored in `summary.vision.clips`:
 | --- | --- | --- | --- | --- | --- |
 | `clip_id` | string | Clip identifier. | none | no | Loaded clip. |
 | `index` | integer | Clip order. | none | omitted when the clip had no decrypted video | Loaded clip. |
+| `started_at` | string | Clip start. Null when the clip record has no start. | UTC time | omitted when the clip had no decrypted video | Clip record. |
 | `sampled` | integer | Frames successfully sampled. May be less than the requested `--frames` count. | frames | no | Local ffmpeg sampling. |
 | `note` | string | `no decrypted video` when the clip had no media path. | none | omitted when video was sampled | Load result. |
 | `labels` | object | Count of sampled frames for each label that occurred. Labels with a zero count are omitted. | frames | omitted when video was not sampled | Frame model. |

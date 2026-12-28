@@ -31,6 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     analyze.add_argument("--archive-key", type=Path, help="Local file with the archive key")
     analyze.add_argument("--storage-key", type=Path, help="Local home-server storage key, if objects are wrapped")
     analyze.add_argument("--device", default="auto", choices=["auto", "cpu", "cuda", "mps"])
+    analyze.add_argument("--map", type=Path, help="Offline map file built by skycar_analysis.offmap")
     analyze.add_argument("--frames", type=int, default=6, help="Frames sampled from each clip")
 
     show = sub.add_parser("show", help="Print the summary for one analyzed trip")
@@ -110,7 +111,7 @@ def _analyze(args: argparse.Namespace) -> int:
     with tempfile.TemporaryDirectory(prefix="skycar-analysis-") as scratch:
         for trip_dir in trips:
             bundle = load_trip(trip_dir, archive_key=key, storage_key=storage_key, work_dir=Path(scratch))
-            result = analyze_trip(bundle, args.output, device_prefer=args.device, frame_count=args.frames)
+            result = analyze_trip(bundle, args.output, device_prefer=args.device, frame_count=args.frames, map_path=args.map)
             write_trip(args.output, result)
             summaries.append(result["summary"])
             print(f"analyzed {bundle.trip_id}: {result['metrics'].get('distance_km')} km, {result['summary']['event_count']} events")

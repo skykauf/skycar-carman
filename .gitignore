@@ -33,6 +33,11 @@ xcuserdata/
 DerivedData/
 ios/**/xcuserdata/
 
+# Analysis web app
+web/node_modules/
+web/.next/
+web/out/
+
 # Editor and OS
 .DS_Store
 *.swp
