@@ -69,6 +69,8 @@ class ProjectLayoutTests(unittest.TestCase):
         self.assertIn("try capture.configure", model)
         self.assertIn("capture.startSession()", model)
         self.assertIn("guard isConfigured else { return }", capture)
+        self.assertIn('phase == .background, model.recording', read(APP / "SkycarApp.swift"))
+        self.assertIn("brightness = 0.45", record)
 
     def test_photos_apis_are_absent(self):
         forbidden = [
@@ -115,9 +117,17 @@ class ProjectLayoutTests(unittest.TestCase):
         pin = read(APP / "Network" / "TLSPin.swift")
         self.assertIn("settings.tlsPin = pin", model)
         self.assertIn("allowUnpinnedPairing: true", model)
+        self.assertIn("waitsForConnectivity: false", model)
+        self.assertIn("Pairing failed:", model)
+        settings = read(APP / "Views" / "SettingsView.swift")
+        self.assertIn("textInputAutocapitalization(.characters)", settings)
+        self.assertIn("model.statusMessage", settings)
         self.assertIn("TLSPin.sha256Hex", home + read(APP / "Upload" / "BackgroundTransfer.swift"))
         self.assertIn("subjectPublicKeyInfo", pin)
         self.assertNotIn("SecKeyCopyExternalRepresentation", home)
+        signer = read(APP / "Crypto" / "ArchiveCrypto.swift")
+        self.assertIn("SecKeyCopyPublicKey(key)", signer)
+        self.assertIn("SecKeyCopyExternalRepresentation(publicKey", signer)
         engine = read(APP / "Upload" / "UploadEngine.swift")
         self.assertIn("settings.tlsPin.isEmpty", engine)
 
@@ -147,6 +157,8 @@ class ProjectLayoutTests(unittest.TestCase):
         self.assertIn('stopTrip(reason: "stationary")', model)
         self.assertIn("evictUnlockedIfNeeded", model)
         self.assertIn('stopTrip(reason: "storage")', model)
+        self.assertIn("stopCurrentSegmentAndWait()", model)
+        self.assertIn("recoverLooseFinishedCaptures()", model)
 
     def test_trip_detail_map_gaps_and_destination_playback(self):
         trips = read(APP / "Views" / "TripsView.swift")
@@ -212,7 +224,7 @@ class ProjectLayoutTests(unittest.TestCase):
         for path in ROOT.rglob("*"):
             if not path.is_file():
                 continue
-            if any(part in {".git", "DerivedData", "__pycache__"} for part in path.parts):
+            if any(part in {".git", "DerivedData", "__pycache__", "node_modules", ".next"} for part in path.parts):
                 continue
             if path.suffix.lower() in {".png", ".stl", ".npz", ".jpg"}:
                 continue

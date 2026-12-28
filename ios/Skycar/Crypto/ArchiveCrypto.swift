@@ -80,7 +80,7 @@ enum ArchiveCrypto {
         withUnsafeBytes(of: id.uuid) { Data($0) }
     }
 
-    enum CryptoError: Error { case badBlob, badPhrase }
+    enum CryptoError: Error { case badBlob, badPhrase, missingPublicKey }
 }
 
 enum RecoveryPhrase {
@@ -126,8 +126,11 @@ final class DeviceSigner {
 
     func publicKeyPayload() throws -> String {
         let key = try loadOrCreate()
+        guard let publicKey = SecKeyCopyPublicKey(key) else {
+            throw ArchiveCrypto.CryptoError.missingPublicKey
+        }
         var error: Unmanaged<CFError>?
-        guard let data = SecKeyCopyExternalRepresentation(key, &error) as Data? else {
+        guard let data = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else {
             throw error!.takeRetainedValue()
         }
         return data.base64EncodedString()

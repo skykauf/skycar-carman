@@ -74,8 +74,8 @@ struct RecordingView: View {
     var body: some View {
         ZStack {
             CameraPreview(session: model.capture.session)
-                .opacity(0.25)
                 .ignoresSafeArea()
+            Color.black.opacity(0.28).ignoresSafeArea()
             VStack(spacing: 20) {
                 if model.pausedByInterrupt {
                     Text("Recording paused").font(.largeTitle.bold())
@@ -95,12 +95,14 @@ struct RecordingView: View {
                 }
             }
             .padding()
+            .foregroundStyle(.white)
+            .shadow(radius: 6)
         }
         .statusBarHidden(true)
         .confirmationDialog("Stop this trip?", isPresented: $confirmStop) {
             Button("Stop trip", role: .destructive) { model.stopTrip(reason: "manual") }
         }
-        .onAppear { UIScreen.main.brightness = 0.15 }
+        .onAppear { UIScreen.main.brightness = 0.45 }
         .onDisappear { UIScreen.main.brightness = 0.5 }
     }
 

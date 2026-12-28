@@ -39,6 +39,8 @@ final class AppModel: ObservableObject {
     private var stationarySince: Date?
     private var testClipWaiter: CheckedContinuation<Void, Never>?
     private var recordingTestClip = false
+    private var stoppingTrip = false
+    private var segmentStopWaiter: CheckedContinuation<Void, Never>?
 
     init() {
         settings = store.loadSettings()
@@ -49,6 +51,7 @@ final class AppModel: ObservableObject {
         uploads.trips = trips
         uploads.settings = settings
         recoverInterruptedTrip()
+        recoverLooseFinishedCaptures()
         uploads.trips = trips
         uploads.settings = settings
         uploads.onTripsChanged = { [weak self] trips in
@@ -170,6 +173,11 @@ final class AppModel: ObservableObject {
         }
         capture.startSession()
         await capture.waitUntilRunning()
+        guard capture.session.isRunning else {
+            statusMessage = "Camera could not start."
+            UIApplication.shared.isIdleTimerDisabled = false
+            return
+        }
         location.start()
         let trip = TripRecord(
             tripId: UUID(),
@@ -213,15 +221,25 @@ final class AppModel: ObservableObject {
     }
 
     func stopTrip(reason: String) {
-        capture.stopSegment()
-        capture.stopSession()
-        location.stop()
+        Task { await finishStop(reason: reason) }
+    }
+
+    private func finishStop(reason: String) async {
+        guard recording, !stoppingTrip else { return }
+        stoppingTrip = true
         tick?.invalidate()
+        location.stop()
         UIApplication.shared.isIdleTimerDisabled = false
+        await stopCurrentSegmentAndWait()
+        capture.stopSession()
         sealOpenChunk()
         addEvent("trip_end", detail: reason)
         sealOpenChunk()
-        guard var trip = currentTrip else { recording = false; return }
+        guard var trip = currentTrip else {
+            recording = false
+            stoppingTrip = false
+            return
+        }
         trip.endedAt = Date()
         trip.endReason = reason
         trip.clipCount = trip.clips.count
@@ -242,9 +260,28 @@ final class AppModel: ObservableObject {
         uploads.enqueue(trip: trip)
         lastSummary = trip
         recording = false
+        pausedByInterrupt = false
         currentTrip = nil
-        Task { await uploads.drain(); self.trips = self.uploads.trips }
-        Task { await preparePreview() }
+        stoppingTrip = false
+        await uploads.drain()
+        trips = uploads.trips
+        await preparePreview()
+    }
+
+    private func stopCurrentSegmentAndWait() async {
+        if capture.isRecording {
+            await withCheckedContinuation { continuation in
+                segmentStopWaiter = continuation
+                capture.stopSegment()
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    self.resumeSegmentStopWaiter()
+                }
+            }
+        } else {
+            capture.stopSegment()
+        }
+        sealLeftoverCurrentCaptures()
     }
 
     func lockIncident(reason: String) {
@@ -332,18 +369,34 @@ final class AppModel: ObservableObject {
     }
 
     func pair(code: String) async {
-        guard let url = URL(string: settings.homeServerURL) else { return }
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        persistSettings()
+        guard !trimmed.isEmpty else {
+            statusMessage = "Enter the pairing code from the home server."
+            return
+        }
+        guard let url = URL(string: settings.homeServerURL), url.scheme == "https", url.host != nil else {
+            statusMessage = "Enter an https home server URL before pairing."
+            return
+        }
+        statusMessage = "Pairing with \(url.host ?? "the home server")…"
         localNetwork.request()
-        let client = HomeClient(baseURL: url, pinSHA256: "", allowCellular: false, allowUnpinnedPairing: true)
+        let client = HomeClient(
+            baseURL: url,
+            pinSHA256: "",
+            allowCellular: true,
+            allowUnpinnedPairing: true,
+            waitsForConnectivity: false
+        )
         do {
-            let pin = try await client.pair(code: code, displayName: UIDevice.current.name)
+            let pin = try await client.pair(code: trimmed, displayName: UIDevice.current.name)
             settings.paired = true
             settings.tlsPin = pin
             recordedPin = pin
             persistSettings()
             statusMessage = "Paired. Compare the stored TLS pin with the SPKI pin printed by the home server."
         } catch {
-            statusMessage = "Pairing failed. Check the private URL and code."
+            statusMessage = "Pairing failed: \(error.localizedDescription)"
         }
     }
 
@@ -374,16 +427,75 @@ final class AppModel: ObservableObject {
             testClipWaiter = nil
             return
         }
-        guard var trip = currentTrip, let clipId = lastClipId else { return }
+        let clipId = UUID(uuidString: url.deletingPathExtension().lastPathComponent) ?? lastClipId
+        guard var trip = currentTrip, let clipId else {
+            resumeSegmentStopWaiter()
+            return
+        }
+        if trip.clips.contains(where: { $0.clipId == clipId }) {
+            resumeSegmentStopWaiter()
+            return
+        }
         do {
             try sealCapture(url: url, trip: &trip, clipId: clipId, start: start, end: end, audio: audio)
             currentTrip = trip
             persistInProgress()
+            if statusMessage == "Could not seal a clip." { statusMessage = "" }
         } catch {
             statusMessage = "Could not seal a clip."
         }
-        if recording && !pausedByInterrupt {
+        resumeSegmentStopWaiter()
+        if recording && !pausedByInterrupt && !stoppingTrip {
             beginSegment()
+        }
+    }
+
+    private func resumeSegmentStopWaiter() {
+        segmentStopWaiter?.resume()
+        segmentStopWaiter = nil
+    }
+
+    private func sealLeftoverCurrentCaptures() {
+        guard var trip = currentTrip else { return }
+        for captureURL in store.leftoverCaptures(tripId: trip.tripId) {
+            let clipId = UUID(uuidString: captureURL.deletingPathExtension().lastPathComponent) ?? UUID()
+            if trip.clips.contains(where: { $0.clipId == clipId }) { continue }
+            do {
+                try sealCapture(url: captureURL, trip: &trip, clipId: clipId, start: trip.startedAt, end: Date(), audio: false)
+                currentTrip = trip
+            } catch {
+                statusMessage = "Could not seal a clip."
+            }
+        }
+    }
+
+    private func recoverLooseFinishedCaptures() {
+        var changed = false
+        for index in trips.indices {
+            var trip = trips[index]
+            let before = trip.clips.count
+            for captureURL in store.leftoverCaptures(tripId: trip.tripId) {
+                let clipId = UUID(uuidString: captureURL.deletingPathExtension().lastPathComponent) ?? UUID()
+                if trip.clips.contains(where: { $0.clipId == clipId }) { continue }
+                do {
+                    try sealCapture(url: captureURL, trip: &trip, clipId: clipId, start: trip.endedAt ?? trip.startedAt, end: trip.endedAt ?? Date(), audio: false)
+                } catch {
+                    statusMessage = "A leftover clip from an earlier trip could not be sealed."
+                }
+            }
+            if trip.clips.count != before {
+                trip.clipCount = trip.clips.count
+                trips[index] = trip
+                changed = true
+            }
+        }
+        if changed {
+            store.saveTrips(trips)
+            uploads.trips = trips
+            for trip in trips {
+                uploads.enqueue(trip: trip)
+            }
+            statusMessage = "A leftover clip from an earlier trip was sealed."
         }
     }
 
@@ -421,7 +533,7 @@ final class AppModel: ObservableObject {
     }
 
     private func handleInterrupt() {
-        guard recording else { return }
+        guard recording, !pausedByInterrupt, !stoppingTrip else { return }
         pausedByInterrupt = true
         capture.stopSegment()
         currentTrip?.videoGapCount += 1
@@ -429,7 +541,11 @@ final class AppModel: ObservableObject {
         addEvent("camera_gap_start", detail: "background_or_lock")
     }
 
-    private func append(_ point: TrackPoint) {
+    private func append(_ fix: TrackPoint) {
+        var point = fix
+        let peaks = capture.takeMotionPeaks()
+        point.peakAccelG = peaks.accelG
+        point.peakRotationDps = peaks.rotationDps
         pendingPoints.append(point)
         if let trip = currentTrip {
             store.savePendingPoints(tripId: trip.tripId, points: pendingPoints)

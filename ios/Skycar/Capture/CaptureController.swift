@@ -16,14 +16,27 @@ final class CaptureController: NSObject, AVCaptureFileOutputRecordingDelegate, A
     var onImpact: (() -> Void)?
     var onPreviewLuma: ((Double) -> Void)?
     private(set) var isRecording = false
+    private var peakAccelG: Double?
+    private var peakRotationDps: Double?
     private(set) var isConfigured = false
     private var segmentStarted = Date()
     private var includeAudio = false
     private var currentURL: URL?
     private var lastLumaAt = Date.distantPast
+    private var configuredQuality: String?
+    private var configuredCabinAudio = false
+    private var configuredCarPlay = false
 
     func configure(quality: String, cabinAudio: Bool, carPlayConnected: Bool) throws {
+        if isConfigured,
+           configuredQuality == quality,
+           configuredCabinAudio == cabinAudio,
+           configuredCarPlay == carPlayConnected,
+           session.inputs.isEmpty == false {
+            return
+        }
         NotificationCenter.default.removeObserver(self, name: .AVCaptureSessionWasInterrupted, object: session)
+        if session.isRunning { session.stopRunning() }
         session.beginConfiguration()
         session.inputs.forEach { session.removeInput($0) }
         session.outputs.forEach { session.removeOutput($0) }
@@ -50,6 +63,9 @@ final class CaptureController: NSObject, AVCaptureFileOutputRecordingDelegate, A
         session.commitConfiguration()
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted), name: .AVCaptureSessionWasInterrupted, object: session)
         isConfigured = session.inputs.isEmpty == false
+        configuredQuality = quality
+        configuredCabinAudio = cabinAudio
+        configuredCarPlay = carPlayConnected
         if !isConfigured { throw CaptureError.noCamera }
     }
 
@@ -60,6 +76,7 @@ final class CaptureController: NSObject, AVCaptureFileOutputRecordingDelegate, A
             self.session.startRunning()
         }
         startImpactMonitor()
+        startMotionLog()
     }
 
     func waitUntilRunning() async {
@@ -76,17 +93,20 @@ final class CaptureController: NSObject, AVCaptureFileOutputRecordingDelegate, A
         }
         rotateTimer?.invalidate()
         motion.stopAccelerometerUpdates()
+        motion.stopDeviceMotionUpdates()
         isRecording = false
     }
 
     func startSegment(to url: URL, length: TimeInterval) {
         currentURL = url
         segmentStarted = Date()
+        if !session.isRunning { session.startRunning() }
+        guard !movieOutput.isRecording else { return }
         movieOutput.startRecording(to: url, recordingDelegate: self)
         isRecording = true
         rotateTimer?.invalidate()
         rotateTimer = Timer.scheduledTimer(withTimeInterval: length, repeats: false) { [weak self] _ in
-            self?.movieOutput.stopRecording()
+            self?.stopSegment()
         }
     }
 
@@ -97,7 +117,12 @@ final class CaptureController: NSObject, AVCaptureFileOutputRecordingDelegate, A
 
     func fileOutput(_ output: AVCaptureFileOutput, didFinishRecordingTo outputFileURL: URL, from connections: [AVCaptureConnection], error: Error?) {
         isRecording = false
-        onSegmentFinished?(outputFileURL, segmentStarted, Date(), includeAudio)
+        let finished = onSegmentFinished
+        let start = segmentStarted
+        let audio = includeAudio
+        DispatchQueue.main.async {
+            finished?(outputFileURL, start, Date(), audio)
+        }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
@@ -112,6 +137,29 @@ final class CaptureController: NSObject, AVCaptureFileOutputRecordingDelegate, A
 
     @objc private func interrupted() {
         onInterrupted?()
+    }
+
+    /// Peaks since the last call, then reset. Call on the main thread.
+    func takeMotionPeaks() -> (accelG: Double?, rotationDps: Double?) {
+        defer {
+            peakAccelG = nil
+            peakRotationDps = nil
+        }
+        return (peakAccelG, peakRotationDps)
+    }
+
+    private func startMotionLog() {
+        guard motion.isDeviceMotionAvailable else { return }
+        motion.deviceMotionUpdateInterval = 0.05
+        motion.startDeviceMotionUpdates(to: .main) { [weak self] data, _ in
+            guard let self, let data else { return }
+            let a = data.userAcceleration
+            let r = data.rotationRate
+            let accel = sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+            let rotation = sqrt(r.x * r.x + r.y * r.y + r.z * r.z) * 180 / .pi
+            self.peakAccelG = max(self.peakAccelG ?? 0, accel)
+            self.peakRotationDps = max(self.peakRotationDps ?? 0, rotation)
+        }
     }
 
     private func startImpactMonitor() {

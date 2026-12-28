@@ -6,22 +6,31 @@ final class HomeClient: NSObject, URLSessionDelegate {
     var pinSHA256: String
     var allowCellular: Bool
     var allowUnpinnedPairing: Bool
+    var waitsForConnectivity: Bool
     private(set) var recordedPin = ""
     private let signer = DeviceSigner()
-    private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.default
-        config.waitsForConnectivity = true
-        config.allowsCellularAccess = allowCellular
-        config.tlsMinimumSupportedProtocolVersion = .TLSv13
-        return URLSession(configuration: config, delegate: self, delegateQueue: nil)
-    }()
+    private var session: URLSession!
 
-    init(baseURL: URL, pinSHA256: String, allowCellular: Bool, allowUnpinnedPairing: Bool = false) {
+    init(
+        baseURL: URL,
+        pinSHA256: String,
+        allowCellular: Bool,
+        allowUnpinnedPairing: Bool = false,
+        waitsForConnectivity: Bool = true
+    ) {
         self.baseURL = baseURL
         self.pinSHA256 = pinSHA256.lowercased()
         self.allowCellular = allowCellular
         self.allowUnpinnedPairing = allowUnpinnedPairing
+        self.waitsForConnectivity = waitsForConnectivity
         super.init()
+        let config = URLSessionConfiguration.ephemeral
+        config.waitsForConnectivity = waitsForConnectivity
+        config.allowsCellularAccess = allowCellular
+        config.timeoutIntervalForRequest = waitsForConnectivity ? 60 : 15
+        config.timeoutIntervalForResource = waitsForConnectivity ? 120 : 20
+        config.tlsMinimumSupportedProtocolVersion = .TLSv13
+        self.session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
         BackgroundTransfer.shared.pinSHA256 = self.pinSHA256
         BackgroundTransfer.shared.pinnedHost = baseURL.host ?? ""
         BackgroundTransfer.shared.allowUnpinned = allowUnpinnedPairing
@@ -30,6 +39,7 @@ final class HomeClient: NSObject, URLSessionDelegate {
     func health() async -> Bool {
         var request = URLRequest(url: baseURL.appendingPathComponent("v1/health"))
         request.httpMethod = "GET"
+        request.timeoutInterval = waitsForConnectivity ? 60 : 15
         do {
             let (_, response) = try await session.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200
@@ -249,6 +259,7 @@ final class HomeClient: NSObject, URLSessionDelegate {
     private func send(method: String, path: String, json: [String: Any]?, token: String?, signed: Bool) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: path, relativeTo: baseURL)!)
         request.httpMethod = method
+        request.timeoutInterval = waitsForConnectivity ? 60 : 15
         var body = Data()
         if let json {
             body = try JSONSerialization.data(withJSONObject: json)

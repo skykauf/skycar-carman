@@ -14,7 +14,7 @@ struct SkycarApp: App {
                     if phase == .active {
                         model.resumeIfForeground()
                         Task { await model.syncNow() }
-                    } else if phase != .active, model.recording {
+                    } else if phase == .background, model.recording {
                         model.capture.onInterrupted?()
                     }
                 }

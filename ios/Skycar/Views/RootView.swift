@@ -7,14 +7,17 @@ struct RootView: View {
         Group {
             if !model.settings.onboardingDone {
                 OnboardingView()
-            } else if model.recording {
-                RecordingView()
             } else {
                 TabView {
                     RecordView().tabItem { Label("Record", systemImage: "video") }
                     TripsView().tabItem { Label("Trips", systemImage: "map") }
                     UploadsView().tabItem { Label("Uploads", systemImage: "arrow.up.circle") }
                     SettingsView().tabItem { Label("Settings", systemImage: "gear") }
+                }
+                .overlay {
+                    if model.recording {
+                        RecordingView()
+                    }
                 }
             }
         }

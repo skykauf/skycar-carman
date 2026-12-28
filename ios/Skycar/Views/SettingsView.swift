@@ -25,8 +25,13 @@ struct SettingsView: View {
                     TextField("Overlay endpoint", text: $model.settings.overlayURL)
                         .textInputAutocapitalization(.never)
                     TextField("Pairing code", text: $pairingCode)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
                     Button(model.settings.paired ? "Pair again" : "Pair this phone") {
                         Task { await model.pair(code: pairingCode) }
+                    }
+                    if !model.statusMessage.isEmpty {
+                        Text(model.statusMessage).font(.footnote)
                     }
                     if !model.settings.tlsPin.isEmpty {
                         Text("TLS pin \(model.settings.tlsPin)")

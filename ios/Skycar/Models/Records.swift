@@ -71,6 +71,9 @@ struct TrackPoint: Codable {
     var courseDeg: Double?
     var hAccuracyM: Double
     var altitudeM: Double?
+    /// Largest user acceleration (gravity removed) since the previous fix.
+    var peakAccelG: Double?
+    var peakRotationDps: Double?
 }
 
 struct TrackChunk: Codable, Identifiable {
