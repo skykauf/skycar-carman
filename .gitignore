@@ -41,3 +41,6 @@ web/out/
 # Editor and OS
 .DS_Store
 *.swp
+
+# Local Apple signing team
+ios/Local.xcconfig

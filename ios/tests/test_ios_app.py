@@ -219,6 +219,12 @@ class ProjectLayoutTests(unittest.TestCase):
         self.assertIn("Assets.xcassets", pbx)
         self.assertIn("ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon", pbx)
 
+    def test_signing_team_stays_local(self):
+        pbx = read(IOS / "Skycar.xcodeproj" / "project.pbxproj")
+        self.assertNotIn("DEVELOPMENT_TEAM", pbx)
+        self.assertIn("Signing.xcconfig", pbx)
+        self.assertIn("ios/Local.xcconfig", read(ROOT / ".gitignore"))
+
     def test_repo_stays_free_of_secrets_and_real_addresses(self):
         scanned = []
         for path in ROOT.rglob("*"):

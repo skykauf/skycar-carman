@@ -15,7 +15,7 @@ Use a physical phone. The Simulator cannot prove the rear camera.
 1. On the Mac, install a current Xcode from the Mac App Store. The Xcode version must support the iOS version on the phone. If Xcode says the phone’s iOS is too new, update Xcode or the phone’s device support.
 2. Clone `https://github.com/skykauf/skycar-carman` and check out `main`.
 3. Open `ios/Skycar.xcodeproj` in Xcode. A shared Skycar scheme is included.
-4. Select the Skycar target, open Signing & Capabilities, and choose your Apple ID team. A free personal team is enough for a development install. Leave signing automatic. If `app.skycar.Skycar` is already taken on that team, change the bundle id.
+4. Select the Skycar target, open Signing & Capabilities, and choose your Apple ID team. To keep the team out of git, do not pick it there. Put `DEVELOPMENT_TEAM = YOURTEAMID` in `ios/Local.xcconfig`, which is gitignored and read through `ios/Signing.xcconfig`. A free personal team is enough for a development install. Leave signing automatic. If `app.skycar.Skycar` is already taken on that team, change the bundle id.
 5. Connect the iPhone with USB-C, unlock it, and tap Trust.
 6. On the phone, turn on Developer Mode in Settings, Privacy & Security, then restart when asked.
 7. In Xcode, pick that iPhone as the run destination and press Run.

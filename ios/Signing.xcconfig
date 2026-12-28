@@ -1,0 +1,4 @@
+// Signing values that stay on your machine. Put your team in Local.xcconfig,
+// which git ignores:
+//   DEVELOPMENT_TEAM = YOURTEAMID
+#include? "Local.xcconfig"
